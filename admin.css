@@ -28,3 +28,12 @@ table.h td{padding:4px 6px}table.h input[type=time]{width:110px}
 .chg{display:inline-block;background:#ffb300;color:#222;border-radius:99px;padding:0 8px;font-size:.75rem;font-weight:700;margin-left:6px;vertical-align:middle}
 .chgbar{background:#fff6e0;border:1px solid #f0d48a;border-left:5px solid #ffb300;padding:8px 12px;border-radius:10px;margin:0 0 12px}
 .item.changed{border-color:#ffb300;background:#fffaf0}.pill.dirty{cursor:pointer;text-decoration:underline}
+
+/* QR-játékok és hírlevél-bővítés */
+.xq-ths{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0}.xq-th{width:120px}.xq-th img{width:120px;height:90px;object-fit:cover;border-radius:8px;border:1px solid #dde5df;background:#eef2ef}.xq-th button{padding:2px 8px}
+.xq-video{position:relative;max-width:360px;aspect-ratio:1/1;border-radius:14px;overflow:hidden;background:#000}.xq-video video{width:100%;height:100%;object-fit:cover}.xq-frame{position:absolute;inset:16%;border:3px solid #7CFF8F;border-radius:18px}
+.xq-r{border-radius:12px;padding:12px 14px;margin:10px 0;font-size:1.05rem}.xq-r.ok{background:#e5f6e8;border:2px solid #2e7d32;color:#1b5e20}.xq-r.bad{background:#fdeeee;border:2px solid #c62828;color:#8a1c1c}
+.xq-sc{display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:8px;max-width:420px}.xq-sc div{background:#f3f7f4;border-radius:12px;padding:10px;text-align:center}.xq-sc b{display:block;font-size:1.5rem}.xq-sc small{color:#68786d}.xq-sc .tot{background:#2e7d32;color:#fff}.xq-sc .tot small{color:#e6f3e8}
+#x-printwrap{position:fixed;inset:0;background:#fff;z-index:50;overflow:auto;padding:14px}.xp-bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.xp-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.xp-card{border:2px dashed #9db3a3;border-radius:14px;padding:14px;text-align:center;break-inside:avoid}.xp-t{font-weight:800;font-size:1.2rem}.xp-q{max-width:300px;margin:8px auto}.xp-q svg{width:100%;height:auto}.xp-s{color:#334155}
+@media print{body>*:not(#x-printwrap){display:none!important}#x-printwrap{position:static;padding:0}.no-print{display:none!important}.xp-grid{grid-template-columns:repeat(2,1fr)}}

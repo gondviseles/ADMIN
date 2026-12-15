@@ -95,10 +95,11 @@ async function fetchPublished() {
 function normHirlevel(x) {
   const D = JSON.parse(JSON.stringify(DEFAULT_HIRLEVEL)), o = (x && typeof x === 'object') ? x : {}, c = (o.camp && typeof o.camp === 'object') ? o.camp : {};
   const blocks = [0, 1, 2].map(i => ({ ...D.camp.blocks[i], ...(((c.blocks || [])[i]) || {}) }));
-  return { enabled: !!o.enabled, from: String(o.from || '').trim().slice(0, 120), title: String(o.title || D.title).slice(0, 60), text: String(o.text || D.text).slice(0, 300), consent: String(o.consent || D.consent).slice(0, 600), ver: parseInt(o.ver, 10) || 1,
+  return { enabled: !!o.enabled, from: String(o.from || '').trim().slice(0, 120), title: String(o.title || D.title).slice(0, 60), text: String(o.text || D.text).slice(0, 300), consent: String(o.consent || D.consent).slice(0, 600), ver: parseInt(o.ver, 10) || 1, welcome: !!o.welcome,
+    popup: (() => { const p = (o.popup && typeof o.popup === 'object') ? o.popup : {}; let d = Math.round(Number(p.delay)); if (!(d >= 1)) d = 30; return { enabled: !!p.enabled, delay: Math.min(18000, d), title: String(p.title || '').slice(0, 60), text: String(p.text || '').slice(0, 300) }; })(),
     camp: { tpl: ['zold', 'akcio', 'elegans', 'sotet'].includes(c.tpl) ? c.tpl : 'zold', subject: String(c.subject || '').slice(0, 150), pre: String(c.pre || '').slice(0, 200), head: String(c.head || '').slice(0, 150), intro: String(c.intro || '').slice(0, 2000), blocks, cta: { l: String((c.cta || {}).l || '').slice(0, 60), u: String((c.cta || {}).u || '').slice(0, 400) }, sign: String(c.sign === undefined ? D.camp.sign : c.sign).slice(0, 400) } };
 }
-const pubHirlevel = () => { const h = normHirlevel(S.hirlevel); return { enabled: h.enabled, title: h.title, text: h.text, consent: h.consent, ver: h.ver, fb: { projectId: cfg.projectId, apiKey: cfg.apiKey } }; };
+const pubHirlevel = () => { const h = normHirlevel(S.hirlevel); return { enabled: h.enabled, title: h.title, text: h.text, consent: h.consent, ver: h.ver, welcome: !!h.welcome, popup: h.popup, fb: { projectId: cfg.projectId, apiKey: cfg.apiKey } }; };
 function normAi(x) {
   const D = DEFAULT_AI, o = (x && typeof x === 'object') ? x : {};
   return { enabled: !!o.enabled, url: String(o.url || D.url).trim().slice(0, 300), welcome: String(o.welcome || '').slice(0, 300), extra: String(o.extra || '').slice(0, 1500), qa: String(o.qa || '').slice(0, 20000) };
@@ -219,7 +220,7 @@ function diff() {
   if (canon(S.szovegek || {}) !== canon(P.szovegek || {})) add('szovegek', 'módosítva', 'Főoldal szövegei');
   ld('velemenyek', 'Vélemény', S.velemenyek, P.velemenyek || DEFAULT_VEL, x => x.title || x.text, v => ({ text: v.title || v.text, stars: v.stars || 5, source: v.source || 'Google-értékelés' }));
   { const pw = P.pwa || {}; if (['def', 'android', 'ios'].some(s => !!S.pwa[s] !== !!pw[s] || (S.pwa.pend || {})[s])) add('pwa', 'módosítva', 'Alkalmazás-ikon'); }
-  { const pp = normHirlevel(P.hirlevel), cur = normHirlevel(S.hirlevel); const f = h => ({ e: h.enabled, t: h.title, x: h.text, c: h.consent, v: h.ver }); if (canon(f(cur)) !== canon(f(pp))) add('hirlevel', 'módosítva', 'Hírlevél-feliratkozási panel'); }
+  { const pp = normHirlevel(P.hirlevel), cur = normHirlevel(S.hirlevel); const f = h => ({ e: h.enabled, t: h.title, x: h.text, c: h.consent, v: h.ver, w: h.welcome, p: h.popup }); if (canon(f(cur)) !== canon(f(pp))) add('hirlevel', 'módosítva', 'Hírlevél-feliratkozási panel'); }
   if (canon(normAi(S.ai)) !== canon(normAi(P.ai))) add('ai', 'módosítva', 'AI asszisztens beállításai');
   if (canon(S.menu) !== canon(normMenu(P.menu))) add('menu', 'módosítva', 'Menü és főoldali panelek');
   if (canon(S.kartyak) !== canon(normKartyak(P.kartyak))) add('kartyak', 'módosítva', 'Kártyák (szöveg, sorrend, ikon, elrejtés, új/törölt kártya)');
@@ -521,6 +522,33 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // QR-játék eredmény-kódok: a játékos böngészője CSAK létrehozhat egy (névtelen) rekordot; olvasni/érvényesíteni csak az admin tud.
+    match /qr_claims/{token} {
+      allow create: if token.matches('[a-f0-9]{32}')
+                    && request.resource.data.keys().hasOnly(['g','gt','p','f','n','ok','tc','ts','used'])
+                    && request.resource.data.keys().hasAll(['g','p','f','n','ok','ts','used'])
+                    && request.resource.data.g is string && request.resource.data.g.size() < 30
+                    && request.resource.data.p is int && request.resource.data.f is int && request.resource.data.n is int
+                    && request.resource.data.ok is bool
+                    && request.resource.data.used == false
+                    && request.resource.data.ts is timestamp;
+      allow get, list, update, delete: if isAdmin();
+    }
+
+    // QR-játék újrajátszási engedély: a játékos készüléke egyetlen, ismert azonosítójú dokumentumot kérhet le (listázni nem lehet); írni csak az admin.
+    match /qr_replay/{token} {
+      allow get: if token.matches('[a-f0-9]{32}');
+      allow list: if false;
+      allow write: if isAdmin();
+    }
+
+    // Hírlevél-ütemezés, automata üzenetek, sablonok, próbalevelek: csak az admin (és a Google Apps Script az IAM-jogán keresztül).
+    match /nl_schedule/{id} { allow read, write: if isAdmin(); }
+    match /nl_auto/{id}     { allow read, write: if isAdmin(); }
+    match /nl_tpl/{id}      { allow read, write: if isAdmin(); }
+    match /nl_outbox/{id}   { allow read, write: if isAdmin(); }
+    match /nl_meta/{id}     { allow read, write: if isAdmin(); }
+
     match /{document=**} { allow read, write: if false; }
   }
 }
@@ -712,7 +740,8 @@ async function copyRich(html, text) {
 function readNl() {
   if (!$('#nl-subject')) return;
   const h = S.hirlevel, c = h.camp;
-  if ($('#nl-en')) { h.enabled = $('#nl-en').checked; h.from = $('#nl-from').value.trim(); h.title = $('#nl-title').value.trim() || h.title; h.text = $('#nl-text').value.trim() || h.text; const nc = $('#nl-consent').value.trim() || h.consent; if (nc !== h.consent) { h.consent = nc; h.ver = (parseInt(h.ver, 10) || 1) + 1; } }
+  if ($('#nl-en')) { h.enabled = $('#nl-en').checked; h.from = $('#nl-from').value.trim(); h.title = $('#nl-title').value.trim() || h.title; h.text = $('#nl-text').value.trim() || h.text; const nc = $('#nl-consent').value.trim() || h.consent; if (nc !== h.consent) { h.consent = nc; h.ver = (parseInt(h.ver, 10) || 1) + 1; }
+    if ($('#nl-pp-en')) { const n = parseFloat(String($('#nl-pp-n').value).replace(',', '.')) || 0, u = +$('#nl-pp-u').value || 1; h.popup = { enabled: $('#nl-pp-en').checked, delay: Math.max(1, Math.min(18000, Math.round(n * u))), title: $('#nl-pp-title').value.trim(), text: $('#nl-pp-text').value.trim() }; } }
   c.tpl = $('#nl-tpl').value; c.subject = $('#nl-subject').value.trim(); c.pre = $('#nl-pre').value.trim(); c.head = $('#nl-head').value.trim(); c.intro = $('#nl-intro').value.trim(); c.sign = $('#nl-sign').value.trim();
   c.cta = { l: $('#nl-ctal').value.trim(), u: $('#nl-ctau').value.trim() };
   c.blocks = [0, 1, 2].map(i => ({ t: $('#nl-bt' + i).value.trim(), x: $('#nl-bx' + i).value.trim(), i: $('#nl-bi' + i).value.trim(), b: $('#nl-bb' + i).value.trim(), u: $('#nl-bu' + i).value.trim() }));
@@ -736,6 +765,14 @@ V.hirlevel = async () => {
   <label>Feladó e-mail-cím (üresen: a Kapcsolat szekcióban megadott cím: <b>${esc((S.contact.contact || {}).email || '–')}</b>)</label><input id="nl-from" value="${esc(h.from)}" placeholder="${esc((S.contact.contact || {}).email || '')}">
   <label>Panel címe</label><input id="nl-title" value="${esc(h.title)}"><label>Panel szövege</label><textarea id="nl-text" style="min-height:60px">${esc(h.text)}</textarea>
   <label>Hozzájárulási nyilatkozat (módosításkor új verzió jön létre)</label><textarea id="nl-consent" style="min-height:80px">${esc(h.consent)}</textarea>
+  <h4>Időzített felugró panel (minden oldalon)</h4>
+  <label class="inl"><input type="checkbox" id="nl-pp-en" ${h.popup.enabled ? 'checked' : ''}> <b>Felugró hírlevél-panel bekapcsolva</b> (kikapcsolva a funkció teljesen ki van kapcsolva)</label>
+  <label>Megjelenés ennyi idő elteltével az oldal első megnyitásától (1 másodperctől 5 óráig; minden aloldalon közös az időzítés)</label>
+  <div class="row"><input id="nl-pp-n" type="number" min="1" step="any" style="max-width:130px" value="${h.popup.delay % 3600 === 0 ? h.popup.delay / 3600 : (h.popup.delay % 60 === 0 ? h.popup.delay / 60 : h.popup.delay)}"><select id="nl-pp-u" style="max-width:160px"><option value="1" ${h.popup.delay % 60 !== 0 ? 'selected' : ''}>másodperc</option><option value="60" ${h.popup.delay % 60 === 0 && h.popup.delay % 3600 !== 0 ? 'selected' : ''}>perc</option><option value="3600" ${h.popup.delay % 3600 === 0 ? 'selected' : ''}>óra</option></select></div>
+  <label>Felugró panel címe (üresen: a panel címe fent)</label><input id="nl-pp-title" value="${esc(h.popup.title)}" maxlength="60">
+  <label>Tájékoztató szöveg a felugró panelen (üresen: a panel szövege fent)</label><textarea id="nl-pp-text" style="min-height:60px" maxlength="300">${esc(h.popup.text)}</textarea>
+  <div class="row"><button data-xact="nlp-test">Próba: megnyitás az élő oldalon azonnal</button></div>
+  <p class="muted">A panel X-szel bezárható; bezárás vagy feliratkozás után ugyanabban a böngészőmunkamenetben nem jelenik meg újra. A jogi, a labirintus- és a QR-játék oldalon nem ugrik fel. A beállítások a Közzététel után érvényesek.</p>
   <p class="muted">A feliratkozók a Firestore „subscribers” gyűjteményébe kerülnek (csak létrehozás és a saját cím törlése engedélyezett a látogatónak). <b>Ehhez a Beállítások fülön másold be az új Firestore-szabályt</b> (a „Szabályok másolása” gombbal), és tedd közzé a Firebase konzolban.</p></div>
   <div class="card"><h3 style="margin-top:0">Feliratkozók</h3><div class="row"><button data-act="nl-load">Feliratkozók betöltése</button><button data-act="nl-copyemails">Címek másolása (vesszővel)</button><button data-act="nl-csv">CSV letöltése</button></div><div id="nl-subs">${nlSubsHtml()}</div></div>
   <div class="card" id="nl-builder"><h3 style="margin-top:0">Hírlevél szerkesztő és sablonok</h3>
@@ -1302,3 +1339,4 @@ function start() {
   });
 }
 start();
+import('./admin-extra.js').then(m => m.init({ TABS, V, S, go, saveDoc, gh, idb, toast, confirmBox, fail, siteBase, cfg, normHirlevel, nlHtml, nlText, nlCtx, readNl, NL_TPL, db: () => db, user: () => user, settings: () => settings })).catch(e => console.error('admin-extra', e));
