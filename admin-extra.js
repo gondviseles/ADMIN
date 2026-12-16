@@ -119,7 +119,7 @@ const DEFAULT_RULES = 'A játék lényege: a gyógyszertárban és a weboldalon 
 let QR = null, EG = null, QRVIEW = 'list', imgURLs = {};
 
 const newTask = () => ({ id: rid(6), title: '', text: '', type: 'text', points: 10, zoom: false, imgs: [], kw: '', ch: [{ t: '', ok: true }, { t: '', ok: false }] });
-const newGame = list => { let code; do { code = String(Math.floor(Math.random() * 900000) + 100000); } while (list.some(g => g.code === code)); return { id: rid(8), salt: rid(10), code, title: '', desc: '', active: true, card: true, allowDirect: false, minScore: 0, rules: DEFAULT_RULES, tasks: [newTask()], end: { okTitle: 'Gratulálunk!', okText: 'Elérted a szükséges pontszámot – szép munka! Mutasd meg az alábbi QR-kódot a gyógyszertárban.', noTitle: 'Köszönjük, hogy játszottál!', noText: 'Most nem érted el a szükséges pontszámot, de egy következő alkalommal biztosan sikerül!', img: null, imgSize: 60 } }; };
+const newGame = list => { let code; do { code = String(Math.floor(Math.random() * 900000) + 100000); } while (list.some(g => g.code === code)); return { id: rid(8), salt: rid(10), code, title: '', desc: '', active: true, card: true, allowDirect: false, seq: false, minScore: 0, rules: DEFAULT_RULES, tasks: [newTask()], end: { okTitle: 'Gratulálunk!', okText: 'Elérted a szükséges pontszámot – szép munka! Mutasd meg az alábbi QR-kódot a gyógyszertárban.', noTitle: 'Köszönjük, hogy játszottál!', noText: 'Most nem érted el a szükséges pontszámot, de egy következő alkalommal biztosan sikerül!', img: null, imgSize: 60 } }; };
 function normGame(g) {
   const D = newGame([]), o = g && typeof g === 'object' ? g : {};
   const tasks = (Array.isArray(o.tasks) ? o.tasks : []).map(t => ({ ...newTask(), ...t, imgs: Array.isArray(t.imgs) ? t.imgs.filter(i => i && i.id) : [], ch: Array.isArray(t.ch) && t.ch.length ? t.ch.map(c => ({ t: String(c.t || ''), ok: !!c.ok })) : newTask().ch }));
@@ -183,7 +183,8 @@ async function renderEdit() {
     <div class="g2"><div><label>6 jegyű játékkód (a játékba belépéshez)</label><div class="row" style="margin:0"><input id="g-code" value="${esc(g.code)}" maxlength="6" inputmode="numeric" style="max-width:140px"><button data-xact="code-new">Új kód</button></div></div><div><label>Minimális összesített pontszám a gratulációhoz</label><input type="number" id="g-min" min="0" value="${g.minScore}"></div></div>
     <label class="inl"><input type="checkbox" id="g-active" ${g.active ? 'checked' : ''}> A játék aktív (inaktiválva a játékosoknak nem elérhető, de bármikor újra bekapcsolható)</label>
     <label class="inl"><input type="checkbox" id="g-card" ${g.card ? 'checked' : ''}> Kártya az „Ismeretterjesztő játékok” között (ha ki van kapcsolva, a játék csak a saját QR-kódjával érhető el; ha be van, a 6 jegyű kód beírásával vagy QR-olvasással is megnyitható)</label>
-    <label class="inl"><input type="checkbox" id="g-direct" ${g.allowDirect ? 'checked' : ''}> Feladat-QR beolvasásakor a játék indító kód nélkül is megnyíljon, és egyből a feladat jelenjen meg</label></div>
+    <label class="inl"><input type="checkbox" id="g-direct" ${g.allowDirect ? 'checked' : ''}> Feladat-QR beolvasásakor a játék indító kód nélkül is megnyíljon, és egyből a feladat jelenjen meg</label>
+    <label class="inl"><input type="checkbox" id="g-seq" ${g.seq ? 'checked' : ''}> Elég az indító QR-kód vagy bármelyik feladat QR-kódja: utána a többi feladaton egyesével végig lehet menni, nem kell mindegyikhez külön QR-kódot beolvasni</label></div>
   <div class="card"><h3 style="margin-top:0">Játékszabályok (a játék közben lebegő „Szabály” gombra megnyíló ablak)</h3><textarea id="g-rules" style="min-height:240px">${esc(g.rules)}</textarea><div class="row"><button data-xact="rules-reset">Alapértelmezett sablon visszaállítása</button></div></div>
   <h3>Feladatok</h3>${tasks}<div class="row"><button class="primary" data-xact="task-add">+ Új feladat</button></div>
   <div class="card"><h3 style="margin-top:0">Gratuláló panel (a játék végén)</h3><p class="muted">Két változat: ha a játékos eléri a minimális pontszámot, illetve ha nem. Alattuk az oldal kiírja a pontokat, a hibapontokat és az összesített pontszámot, majd az érvényesíthető QR-kódot.</p>
@@ -195,7 +196,7 @@ async function renderEdit() {
 function readEdit() {
   if (!EG || !$('#g-title')) return;
   const g = EG; g.title = $('#g-title').value.trim(); g.desc = $('#g-desc').value.trim(); g.code = $('#g-code').value.replace(/\D/g, '').slice(0, 6); g.minScore = parseInt($('#g-min').value, 10) || 0;
-  g.active = $('#g-active').checked; g.card = $('#g-card').checked; g.allowDirect = $('#g-direct').checked; g.rules = $('#g-rules').value;
+  g.active = $('#g-active').checked; g.card = $('#g-card').checked; g.allowDirect = $('#g-direct').checked; g.seq = $('#g-seq').checked; g.rules = $('#g-rules').value;
   g.tasks.forEach((t, ti) => {
     t.title = $(`#t${ti}-title`).value.trim(); t.text = $(`#t${ti}-text`).value; t.zoom = $(`#t${ti}-zoom`).checked; t.points = Math.max(1, parseInt($(`#t${ti}-pts`).value, 10) || 1); t.type = $(`#t${ti}-type`).value;
     if (t.type === 'text') { const k = $(`#t${ti}-kw`); if (k) t.kw = k.value; } else t.ch.forEach((c, ci) => { const a = $(`#t${ti}-c${ci}`), b = $(`#t${ti}-ok${ci}`); if (a) { c.t = a.value; c.ok = b.checked; } });
@@ -258,7 +259,7 @@ async function publishQr() {
       }
       const end = { okTitle: g.end.okTitle, okText: g.end.okText, noTitle: g.end.noTitle, noText: g.end.noText, imgSize: g.end.imgSize, img: g.end.img ? await upImg(g.end.img) : '' };
       if (g.end.img && g.end.img.pend) pending.push(g.end.img);
-      const pubG = { v: 1, title: g.title, desc: g.desc, rules: g.rules, minScore: g.minScore, allowDirect: !!g.allowDirect, salt: g.salt, tasks, end };
+      const pubG = { v: 1, title: g.title, desc: g.desc, rules: g.rules, minScore: g.minScore, allowDirect: !!g.allowDirect, seq: !!g.seq, salt: g.salt, tasks, end };
       keep.add('qr/' + g.id + '.json'); entries.push({ path: 'qr/' + g.id + '.json', mode: '100644', type: 'blob', content: JSON.stringify(pubG) + '\n' });
       idx.push({ id: g.id, ch: await sha('gyqr|' + g.code), title: g.title, desc: g.desc, card: !!g.card, active: !!g.active });
     }
