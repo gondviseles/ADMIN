@@ -6,7 +6,7 @@ import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signO
 import { getFirestore, doc, getDocs, setDoc, deleteDoc, collection, query, where, orderBy, limit, documentId, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import cfg from './firebase-config.js';
 import { TEXTS, DEFAULT_VEL, DEFAULT_COL, DEFAULT_CARDS, DEFAULT_DOC, DOC_FILE_DEFAULTS, DEFAULT_FILES, DEFAULT_MENU, DEFAULT_AI, DEFAULT_HIRLEVEL } from './texts-schema.js';
-const MANIFEST = {"id": "./", "name": "Gyógyszertáram – Gondviselés Gyógyszertár", "short_name": "Gyógyszertáram", "description": "Gondviselés Gyógyszertár – nyitvatartás, akciók, receptek és tünetkereső egy helyen.", "display": "standalone", "start_url": "./", "scope": "./", "lang": "hu", "dir": "ltr", "theme_color": "#1a1a1a", "background_color": "#ffffff", "categories": ["health", "medical"], "prefer_related_applications": false, "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}, {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}, {"src": "icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]};
+const MANIFEST = {"id": "./", "name": "Gyógyszertáram – Gondviselés Gyógyszertár", "short_name": "Gyógyszertáram", "description": "Gondviselés Gyógyszertár – nyitvatartás, akciók, receptek és tünetkereső egy helyen.", "display": "standalone", "display_override": ["standalone", "minimal-ui"], "start_url": "./", "scope": "./", "lang": "hu", "dir": "ltr", "theme_color": "#0f2a1b", "background_color": "#ffffff", "shortcuts": [{"name": "Nyitvatartás", "url": "index.html#nyitvatartas"}, {"name": "Receptek", "url": "receptek.html"}, {"name": "Tünetkereső", "url": "tunetek-kereso.html"}, {"name": "Gyógyszer-labirintus", "url": "gyogyszer-labirintus.html"}], "categories": ["health", "medical"], "prefer_related_applications": false, "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}, {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}, {"src": "icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]};
 const manifestFor = (set, rev) => ({ ...MANIFEST, icons: set ? [['192', '192', 'any'], ['512', '512', 'any'], ['512', '512-maskable', 'maskable']].map(([s, f, p]) => ({ src: 'ikon/' + set + '-' + f + '.png?v=' + rev, sizes: s + 'x' + s, type: 'image/png', purpose: p })) : MANIFEST.icons });
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -219,6 +219,7 @@ function diff() {
   { const pi = (P.szinezok || DEFAULT_COL).map(x => x.id).filter(i => S.szinezok.some(s => s.id === i)), ci = S.szinezok.map(x => x.id).filter(i => pi.includes(i)); if (canon(pi) !== canon(ci)) add('szinezok', 'módosítva', 'Színezők sorrendje / számozása'); }
   if (canon(S.szovegek || {}) !== canon(P.szovegek || {})) add('szovegek', 'módosítva', 'Főoldal szövegei');
   ld('velemenyek', 'Vélemény', S.velemenyek, P.velemenyek || DEFAULT_VEL, x => x.title || x.text, v => ({ text: v.title || v.text, stars: v.stars || 5, source: v.source || 'Google-értékelés' }));
+  { const pi = (P.velemenyek || DEFAULT_VEL).map(x => x.title || x.text).filter(t => S.velemenyek.some(v => v.title === t)), ci = S.velemenyek.map(x => x.title).filter(t => pi.includes(t)); if (canon(pi) !== canon(ci)) add('velemenyek', 'módosítva', 'Vélemények sorrendje'); }
   { const pw = P.pwa || {}; if (['def', 'android', 'ios'].some(s => !!S.pwa[s] !== !!pw[s] || (S.pwa.pend || {})[s])) add('pwa', 'módosítva', 'Alkalmazás-ikon'); }
   { const pp = normHirlevel(P.hirlevel), cur = normHirlevel(S.hirlevel); const f = h => ({ e: h.enabled, t: h.title, x: h.text, c: h.consent, v: h.ver, w: h.welcome, p: h.popup }); if (canon(f(cur)) !== canon(f(pp))) add('hirlevel', 'módosítva', 'Hírlevél-feliratkozási panel'); }
   if (canon(normAi(S.ai)) !== canon(normAi(P.ai))) add('ai', 'módosítva', 'AI asszisztens beállításai');
@@ -297,9 +298,10 @@ function renderPng(img, max) {                    // átlátszó hátterű PNG, 
 
 /* ---------- nézetek ---------- */
 const TABS = [['attekintes', 'Áttekintés / Közzététel'], ['kapcsolat', 'Kapcsolat és nyitvatartás'], ['rendkivuli', 'Rendkívüli nyitvatartás'], ['impresszum', 'Impresszum'], ['adatkezeles', 'Adatkezelés és süti'], ['receptek', 'Receptek'], ['blog', 'Blog'], ['hirek', 'Hírek'], ['szovegek', 'Főoldal szövegei'], ['velemenyek', 'Vélemények'], ['szinezok', 'Színezők'], ['kartyak', 'Kártyák (játékok, web gyógyszerész)'], ['menu', 'Menü és főoldal'], ['ai', 'AI asszisztens'], ['hirlevel', 'Hírlevél'], ['dokumentumtar', 'Dokumentumtár'], ['hirdetesek', 'Hirdetések'], ['statisztika', 'Statisztika'], ['pwa', 'Alkalmazás-ikon'], ['beallitasok', 'Beállítások']];
-function renderTabs() { $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${n}${DF.tabs[k] ? `<span class="chg">${DF.tabs[k]}</span>` : ''}</button>`).join(''); }
+const UX = {};   // az admin-ux.js tölti fel (csoportos menü, jogosultságok, előnézet)
+function renderTabs() { if (UX.nav) return UX.nav(tab, DF); $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${n}${DF.tabs[k] ? `<span class="chg">${DF.tabs[k]}</span>` : ''}</button>`).join(''); }
 const V = {};
-async function go(t) { tab = t; DF = diff(); renderTabs(); $('#main').innerHTML = ''; await V[t](); if (HTABS[t] && tab === t) $('#main').insertAdjacentHTML('beforeend', histBox(HTABS[t])); pubState(); window.scrollTo(0, 0); }
+async function go(t) { tab = t; DF = diff(); renderTabs(); $('#main').innerHTML = ''; await V[t](); if (HTABS[t] && tab === t) $('#main').insertAdjacentHTML('beforeend', histBox(HTABS[t])); if (UX.page && tab === t) UX.page(t); pubState(); window.scrollTo(0, 0); }
 
 V.attekintes = () => {
   $('#main').innerHTML = `<h2>Áttekintés és közzététel</h2>${syncBanner()}${published ? '' : `<div class="warn" style="margin-bottom:12px"><b>A közzétett tartalom nem érhető el.</b> Az admin ezt a címet próbálta megnyitni: <code>${esc(siteBase())}content/site.js</code>. Nyisd meg ezt a címet külön lapon: ha 404-et kapsz, a weboldal fájljai (a content mappa) még nincsenek feltöltve a tárházba, vagy a GitHub Pages nincs bekapcsolva. Ellenőrizd a Beállításokban a tárház nevét is.</div>`}<div class="card"><p>A módosítások először <b>vázlatként</b> mentődnek (Firebase). A weboldalon csak a <b>Közzététel</b> után jelennek meg: ilyenkor a rendszer egyetlen mentéssel feltölti a tartalmat és a képeket a weboldal tárhelyére (GitHub). Az oldalon a változás kb. 1–2 perc múlva látszik.</p>
@@ -356,9 +358,9 @@ async function saveLegal(k) {
 }
 
 /* --- receptek --- */
-function listView(key, title, items, label, sub, tabKey) {
+function listView(key, title, items, label, sub, tabKey, reorder) {
   $('#main').innerHTML = `<h2>${title}</h2><div class="row"><button class="primary" data-act="new-${key}">+ Új ${label}</button><input id="q" placeholder="Keresés…" style="max-width:260px"></div><div id="list"></div><div id="dels"></div>`;
-  const draw = () => { const q = $('#q').value.toLowerCase(); $('#list').innerHTML = items.filter(x => !q || (x.name || x.title || '').toLowerCase().includes(q)).map(x => `<div class="item ${DF.items[x.id] ? 'changed' : ''}"><div class="t"><b>${esc(x.name || x.title)}</b>${chg(x.id)}<small>${esc(sub(x))}</small></div><button data-act="edit-${key}" data-id="${x.id}">Szerkesztés</button><button class="danger" data-act="del-${key}" data-id="${x.id}">Törlés</button></div>`).join('') || '<p class="muted">Nincs elem.</p>'; };
+  const draw = () => { const q = $('#q').value.toLowerCase(); $('#list').innerHTML = items.filter(x => !q || (x.name || x.title || '').toLowerCase().includes(q)).map(x => `<div class="item ${DF.items[x.id] ? 'changed' : ''}"><div class="t"><b>${esc(x.name || x.title)}</b>${chg(x.id)}<small>${esc(sub(x))}</small></div>${reorder && !q ? `<button data-act="${reorder}-up" data-i="${items.indexOf(x)}" title="Feljebb" aria-label="Feljebb" ${items.indexOf(x) === 0 ? 'disabled' : ''}>▲</button><button data-act="${reorder}-down" data-i="${items.indexOf(x)}" title="Lejjebb" aria-label="Lejjebb" ${items.indexOf(x) === items.length - 1 ? 'disabled' : ''}>▼</button>` : ''}<button data-act="edit-${key}" data-id="${x.id}">Szerkesztés</button><button class="danger" data-act="del-${key}" data-id="${x.id}">Törlés</button></div>`).join('') || '<p class="muted">Nincs elem.</p>'; };
   $('#q').oninput = draw; draw();
   const d = DF.del[tabKey]; if (d && d.length) $('#dels').innerHTML = '<div class="chgbar"><b>Törölve, a közzétételig még látszik az élő oldalon:</b> ' + d.map(esc).join(', ') + '</div>';
 }
@@ -470,19 +472,36 @@ document.addEventListener('change', async e => {
 
 const RULES_TXT = `rules_version = '2';
 // Ezt a szabályt a Firebase konzolban kell beilleszteni (Firestore Database → Szabályok). NE kerüljön a nyilvános tárházba kitöltve!
-// Cseréld ki az ADMIN_EMAIL_IDE sort a saját Google-fiókod e-mail-címére (több szerkesztő: vesszővel elválasztva).
+// Cseréld ki az ADMIN_EMAIL_IDE sort a saját Google-fiókod e-mail-címére (több tulajdonos: vesszővel elválasztva).
+// A további szerkesztőket NEM ide kell felvenni: az admin felület „Felhasználók és jogosultságok” oldalán adhatók hozzá, lapokra bontva.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isAdmin() {
+    // Tulajdonos: a lenti listában szereplő Google-fiókok (mindent szabad, a jogosultságokat is ők állítják).
+    function isOwner() {
       return request.auth != null
           && request.auth.token.email_verified == true
           && request.auth.token.email in ['__EMAIL__'];
     }
+    // Szerkesztő: az admin felületen felvett fiók (site/hozzaferesek dokumentum). A „docs” lista mondja meg, mely vázlatokat írhatja.
+    function perm() { return get(/databases/$(database)/documents/site/hozzaferesek).data; }
+    function isEditor() {
+      return request.auth != null
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/site/hozzaferesek)
+          && request.auth.token.email in perm().users;
+    }
+    function isAdmin() { return isOwner() || isEditor(); }
+    // Egy szerkesztő csak azt a részt éri el, amelyiket a tulajdonos neki megadta.
+    function can(part) { return isOwner() || (isEditor() && part in perm().users[request.auth.token.email].docs); }
 
     // Vázlatok, beállítások: csak az admin olvashatja és írhatja. A látogatók semmit nem érnek el.
+    // A jogosultságokat tartalmazó „hozzaferesek” dokumentumot csak a tulajdonos írhatja.
     match /site/{docId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if isOwner()
+                   || (isEditor() && docId != 'hozzaferesek'
+                       && (docId.matches('~h~.*') || docId in perm().users[request.auth.token.email].docs));
     }
 
     // Előzmények (verziótörténet): csak az admin olvashatja és írhatja.
@@ -500,7 +519,7 @@ service cloud.firestore {
                     && request.resource.data.t > request.time - duration.value(2, 'h')
                     && request.resource.data.t < request.time + duration.value(2, 'h')
                     && request.resource.data.expireAt is timestamp;
-      allow read, delete: if isAdmin();
+      allow read, delete: if can('statisztika');
       allow update: if false;
     }
 
@@ -514,12 +533,12 @@ service cloud.firestore {
                     && request.resource.data.ts > request.time - duration.value(2, 'h')
                     && request.resource.data.ts < request.time + duration.value(2, 'h');
       allow delete: if true;
-      allow read, update: if isAdmin();
+      allow read, update: if can('hirlevel');
     }
 
     // Napi összesítők (a nyers mérési napló 90 nap után törlődik, az összesítők megmaradnak): csak az admin.
     match /stat_daily/{day} {
-      allow read, write: if isAdmin();
+      allow read, write: if can('statisztika');
     }
 
     // QR-játék eredmény-kódok: a játékos böngészője CSAK létrehozhat egy (névtelen) rekordot; olvasni/érvényesíteni csak az admin tud.
@@ -532,22 +551,22 @@ service cloud.firestore {
                     && request.resource.data.ok is bool
                     && request.resource.data.used == false
                     && request.resource.data.ts is timestamp;
-      allow get, list, update, delete: if isAdmin();
+      allow get, list, update, delete: if can('qrjatekok');
     }
 
     // QR-játék újrajátszási engedély: a játékos készüléke egyetlen, ismert azonosítójú dokumentumot kérhet le (listázni nem lehet); írni csak az admin.
     match /qr_replay/{token} {
       allow get: if token.matches('[a-f0-9]{32}');
       allow list: if false;
-      allow write: if isAdmin();
+      allow write: if can('qrjatekok');
     }
 
     // Hírlevél-ütemezés, automata üzenetek, sablonok, próbalevelek: csak az admin (és a Google Apps Script az IAM-jogán keresztül).
-    match /nl_schedule/{id} { allow read, write: if isAdmin(); }
-    match /nl_auto/{id}     { allow read, write: if isAdmin(); }
-    match /nl_tpl/{id}      { allow read, write: if isAdmin(); }
-    match /nl_outbox/{id}   { allow read, write: if isAdmin(); }
-    match /nl_meta/{id}     { allow read, write: if isAdmin(); }
+    match /nl_schedule/{id} { allow read, write: if can('hirlevel'); }
+    match /nl_auto/{id}     { allow read, write: if can('hirlevel'); }
+    match /nl_tpl/{id}      { allow read, write: if can('hirlevel'); }
+    match /nl_outbox/{id}   { allow read, write: if can('hirlevel'); }
+    match /nl_meta/{id}     { allow read, write: if can('hirlevel'); }
 
     match /{document=**} { allow read, write: if false; }
   }
@@ -890,7 +909,7 @@ async function saveTexts() {
   const m = {}; document.querySelectorAll('[data-tx]').forEach(el => { const t = TEXTS.find(x => x.key === el.dataset.tx), v = el.value.trim(); if (v && v !== t.def) m[t.key] = v.slice(0, 600); });
   S.szovegek = m; try { await saveDoc('szovegek', { map: m }); toast('Mentve (vázlat).'); go('szovegek'); } catch (e) { fail(e); }
 }
-V.velemenyek = () => listView('velemeny', 'Vélemények („Betegeink mondták rólunk”)', S.velemenyek, 'vélemény', v => '★'.repeat(v.stars || 5) + ' · ' + (v.source || ''), 'velemenyek');
+V.velemenyek = () => listView('velemeny', 'Vélemények („Betegeink mondták rólunk”)', S.velemenyek, 'vélemény', v => '★'.repeat(v.stars || 5) + ' · ' + (v.source || ''), 'velemenyek', 'vel');
 function velemenyForm(id) {
   const v = S.velemenyek.find(x => x.id === id) || { id: uid(), title: '', stars: 5, source: 'Google-értékelés', isNew: true };
   $('#main').innerHTML = `<h2>${v.isNew ? 'Új vélemény' : 'Vélemény szerkesztése'}</h2><div class="card"><label>Szöveg (idézőjelek nélkül)</label><textarea id="v-text">${esc(v.title)}</textarea>
@@ -1124,6 +1143,7 @@ function validateForPublish() {
   if (S.hirdetesek.some(a => !a.pending && !a.file)) er.push('Van kép nélküli hirdetés.'); return er;
 }
 async function publish() {
+  if (UX.gate && !UX.gate()) return;
   const msg = $('#pubmsg'); const say = t => { if (msg) msg.textContent = t; };
   const er = validateForPublish(); if (er.length) return toast(er[0], true);
   if (!await confirmBox('Közzéteszed a változásokat a weboldalon? A módosítások kb. 1–2 perc múlva látszanak az élő oldalon.', 'Igen, közzététel')) return;
@@ -1284,6 +1304,7 @@ document.addEventListener('click', async e => {
     if (a === 'new-rendk') return rendkForm(); if (a === 'edit-rendk') return rendkForm(id); if (a === 'save-rendk') return saveRendk(id, !!t.dataset.new);
     if (a === 'del-rendk') { const x = S.rendkivuli.find(r => r.id === id); if (await confirmBox('Biztosan törlöd ezt a rendkívüli nyitvatartást: ' + x.title + '? A törlés a közzétételkor lép életbe.')) { S.rendkivuli = S.rendkivuli.filter(r => r.id !== id); await saveDoc('rendkivuli', { list: S.rendkivuli }); toast('Törölve (vázlat).'); go('rendkivuli'); } return; }
     if (a === 'col-up' || a === 'col-down') { move(S.szinezok, i, i + (a === 'col-up' ? -1 : 1)); await saveDoc('szinezok', { list: S.szinezok }); return go('szinezok'); }
+    if (a === 'vel-up' || a === 'vel-down') { move(S.velemenyek, i, i + (a === 'vel-up' ? -1 : 1)); await saveDoc('velemenyek', { list: S.velemenyek }); return go('velemenyek'); }
     if (a === 'hist') return showHist(t.dataset.s);
     if (a === 'h-view') { const h = HIST.find(x => x.id === id); $('#hview').innerHTML = '<div class="card" style="margin-top:10px"><b>' + fmtMs(h.ms) + '</b>' + describeOf(t.dataset.s, h.obj) + '</div>'; return; }
     if (a === 'h-restore') return restoreSection(t.dataset.s, id);
@@ -1334,9 +1355,10 @@ function start() {
     const av = $('#av'); av.textContent = '';
     if (u.photoURL && /^https:\/\//.test(u.photoURL)) { const im = new Image(); im.alt = ''; im.referrerPolicy = 'no-referrer'; im.src = u.photoURL; im.onerror = () => { av.textContent = (u.displayName || u.email || '?').trim()[0].toUpperCase(); }; av.appendChild(im); }
     else av.textContent = (u.displayName || u.email || '?').trim()[0].toUpperCase();
-    try { await loadAll(); go(tab); }
+    try { await loadAll(); if (UX.loaded) await UX.loaded(); go(tab); }
     catch (e) { $('#app').hidden = true; $('#login').hidden = false; $('#login-msg').textContent = e.code === 'permission-denied' ? 'Ehhez a fiókhoz nincs szerkesztési jogosultság.' : 'Hiba: ' + (e.message || e); await signOut(auth); }
   });
 }
 start();
 import('./admin-extra.js').then(m => m.init({ TABS, V, S, go, saveDoc, gh, idb, toast, confirmBox, fail, siteBase, cfg, normHirlevel, nlHtml, nlText, nlCtx, readNl, NL_TPL, db: () => db, user: () => user, settings: () => settings })).catch(e => console.error('admin-extra', e));
+import('./admin-ux.js').then(m => m.init({ UX, TABS, V, go, toast, confirmBox, fail, siteBase, publish, sync: syncFromPublished, refresh: async () => { await loadAll(); await go(tab); }, buildPublic: () => buildPublic(), getDF: () => DF, getTab: () => tab, db: () => db, user: () => user })).catch(e => console.error('admin-ux.js nem töltődött be', e));
