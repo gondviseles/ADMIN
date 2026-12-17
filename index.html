@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; connect-src 'self' https://*.github.io https://gyogyszertarorgovany.hu https://www.gyogyszertarorgovany.hu https://*.googleapis.com https://*.firebaseio.com https://api.github.com; frame-src https://*.firebaseapp.com https://accounts.google.com https://content.googleapis.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; connect-src 'self' https://*.github.io https://gyogyszertarorgovany.hu https://www.gyogyszertarorgovany.hu https://*.googleapis.com https://*.firebaseio.com https://api.github.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://content.googleapis.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Admin – Gondviselés Gyógyszertár</title>
 <link rel="stylesheet" href="admin.css">
 </head>
@@ -15,7 +15,7 @@
   <button id="btn-login" class="primary">Belépés Google-fiókkal</button><p id="login-msg" class="muted"></p></div>
 </div>
 <div id="app" hidden>
-  <header><b>Admin</b><span id="pubstate" class="pill"></span><span class="grow"></span><div id="prof"><button id="btn-prof" aria-haspopup="true" aria-expanded="false"><span id="av"></span><span id="who"></span></button><div id="menu" hidden><div id="mail" class="muted"></div><button id="btn-out">Kilépés</button></div></div></header>
+  <header><b class="brand"><span data-ico="logo" data-s="22"></span><span class="brand-t">Admin</span></b><span id="pubstate" class="pill"></span><span class="grow"></span><button id="btn-sync" class="hbtn" type="button"><span data-ico="sync"></span><span class="hl">Szinkronizálás</span></button><button id="btn-pub" class="hbtn pubbtn" type="button"><span data-ico="upload"></span><span class="hl">Közzététel</span><span class="chg" id="ux-pubn" hidden></span></button><div id="prof"><button id="btn-prof" aria-haspopup="true" aria-expanded="false"><span id="av"></span><span id="who"></span></button><div id="menu" hidden><div id="mail" class="muted"></div><div id="ux-role" class="muted ux-role"></div><button id="btn-perm" type="button" hidden><span data-ico="users" data-s="16"></span> Felhasználók és jogosultságok</button><button id="btn-out"><span data-ico="logout" data-s="16"></span> Kilépés</button></div></div></header>
   <div class="layout"><nav id="tabs"></nav><main id="main"></main></div>
 </div>
 <div id="modal" hidden><div class="mbox"><p id="modal-text"></p><div class="row"><button id="modal-no">Mégse</button><button id="modal-yes" class="danger">Igen</button></div></div></div>
