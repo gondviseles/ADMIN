@@ -151,7 +151,7 @@ async function renderQr() {
   const rows = QR.list.map((g, i) => `<div class="item"><div class="t"><b>${esc(g.title || '(névtelen játék)')}</b><small>Játékkód: <b>${esc(g.code)}</b> · ${g.tasks.length} feladat · ${g.active ? '<span style="color:#2e7d32;font-weight:700">Aktív</span>' : '<span style="color:#b26a00;font-weight:700">Inaktív (nem elérhető)</span>'} · kártya a játékok között: ${g.card ? 'látszik' : 'rejtett'}</small></div>
     <button data-xact="qr-edit" data-i="${i}">Szerkesztés</button><button data-xact="qr-print" data-i="${i}">QR-kódok nyomtatása</button><button data-xact="qr-toggle" data-i="${i}">${g.active ? 'Inaktiválás' : 'Aktiválás'}</button><button class="danger" data-xact="qr-del" data-i="${i}">Törlés</button></div>`).join('') || '<p class="muted">Még nincs játék. Hozz létre egyet!</p>';
   $('#main').innerHTML = `<h2>QR-játékok</h2>
-  <div class="card"><p class="muted">Időszakos, QR-kódos kincskereső-/kvízjátékok. Minden játéknak saját indító QR-kódja és 6 jegyű kódja van; minden feladathoz külön nyomtatható QR-kód készül. A játékosok a <code>qrjatek.html</code> oldalon játszanak. A változások a <b>Közzététel</b> gombbal (ezen a fülön) kerülnek az oldalra – ez független a többi tartalom közzétételétől.</p>
+  <div class="card"><p class="muted">Időszakos, QR-kódos kincskereső-/kvízjátékok. Minden játéknak saját indító QR-kódja és 6 jegyű kódja van; minden feladathoz külön nyomtatható QR-kód készül. A játékosok a <code>/qrjatek</code> oldalon játszanak. A változások a <b>Közzététel</b> gombbal (ezen a fülön) kerülnek az oldalra – ez független a többi tartalom közzétételétől.</p>
   <div class="row"><button class="primary" data-xact="qr-new">+ Új játék</button><button data-xact="qr-pub" class="${dirty ? 'primary' : ''}">QR-játékok közzététele${dirty ? ' (nem közzétett változás)' : ' (minden közzétéve)'}</button></div><p id="xq-msg" class="muted"></p>${rows}</div>
   <div class="card" id="xq-scan"><h3 style="margin-top:0">Eredmény-kód érvényesítése (beolvasás)</h3>
     <p class="muted">A játékos gratuláló képernyőjén lévő QR-kódot olvasd be. A beolvasás <b>azonnal érvényteleníti</b> a kódot; a képernyőn látod, hogy a kód érvényes volt-e vagy már korábban érvényesítették, és az elért pontokat. Kamera csak a beolvasás idejére kapcsol be, a kép nem kerül ki a készülékről.</p>
@@ -225,7 +225,7 @@ function printSheet(title, items) {
   document.body.appendChild(w);
 }
 function gameSheet(g, onlyTask) {
-  const base = absBase() + 'qrjatek.html', items = [];
+  const base = absBase() + 'qrjatek', items = [];   // tiszta cím (a régi, .html végű nyomtatott kódok továbbra is működnek)
   if (onlyTask == null) items.push({ t: 'INDÍTÓ KÓD – ' + (g.title || 'QR-játék'), url: base + '?s=' + g.code, s: 'Játékkód: ' + g.code + ' · olvasd be a belépéshez' });
   g.tasks.forEach((t, i) => { if (onlyTask != null && onlyTask !== i) return; items.push({ t: (i + 1) + '. feladat', url: base + '?g=' + g.id + '&t=' + t.id, s: t.title || '' }); });
   printSheet((g.title || 'QR-játék') + ' – nyomtatható QR-kódok', items);
@@ -359,7 +359,7 @@ async function onClick(e) {
     if (a === 'tpl-load-camp') { const t = TPLS.find(x => x.id === id); if (!t) return; X.readNl(); X.S.hirlevel.camp = X.normHirlevel({ camp: t.camp }).camp; await X.saveDoc('hirlevel', X.S.hirlevel); X.toast('Betöltve a hírlevél-szerkesztőbe (vázlat).'); return X.go('hirlevel'); }
     if (a === 'tpl-load-auto') { const t = TPLS.find(x => x.id === id); if (!t) return; readAuto(); AUTO.camp = X.normHirlevel({ camp: t.camp }).camp; $('#xa-ed').innerHTML = autoEditorHtml(AUTO.camp); autoPreview(); return X.toast('Betöltve az automata üzenetbe – ne felejtsd el menteni.'); }
     if (a === 'tpl-del') { if (await X.confirmBox('Törlöd a sablont?')) { await deleteDoc(doc(db(), 'nl_tpl', id)); return X.go('hirlevel'); } return; }
-    if (a === 'nlp-test') { X.readNl(); return window.open(absBase() + 'index.html?nlpopup=now', '_blank', 'noopener'); }
+    if (a === 'nlp-test') { X.readNl(); return window.open(absBase() + '?nlpopup=now', '_blank', 'noopener'); }
 
     /* QR-játékok: lista */
     if (a === 'qr-new') { await loadQr(); EG = newGame(QR.list); EG._new = true; QRVIEW = 'edit'; return renderEdit(); }
