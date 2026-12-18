@@ -138,33 +138,56 @@ function gate() {
   return true;
 }
 
-/* ---------- előnézet ---------- */
-const baseUrl = () => { try { const b = new URL(X.siteBase(), location.href); return b.origin === location.origin ? b.href : null; } catch (e) { return null; } };
+/* ---------- előnézet ----------
+   Két mód: (1) azonos eredet (az admin és a weboldal ugyanazon a címen van): a vázlat a böngésző localStorage-án át jut el az oldalhoz;
+   (2) eltérő eredet (pl. az oldal saját domainen van): postMessage – az oldal („gy-pv-hello”) kéri, az admin („gy-pv-content”) küldi a vázlatot,
+   célzott eredettel; a weboldal a saját sessionStorage-ába menti és újratölt. A fogadó oldalon a gy-content.js PREVIEW_ORIGINS listája dönti el,
+   melyik admin-címről fogad vázlatot. */
+const PVWIN = new Set(); let pvHello = false;
+const siteOrigin = () => { try { return new URL(X.siteBase(), location.href).origin; } catch (e) { return null; } };
+const sameOrigin = () => siteOrigin() === location.origin;
+const baseUrl = () => { try { return new URL(X.siteBase(), location.href).href; } catch (e) { return null; } };
 function writePrev() {
   try { if (LS.set('gy_preview_content', JSON.stringify(X.buildPublic()))) { clearTimeout(prevTimer); prevTimer = setTimeout(() => LS.del('gy_preview_content'), 20 * 60 * 1000); return true; } }
   catch (e) { console.error(e); }
   X.toast('Az előnézet adatait nem sikerült előkészíteni (a böngésző tárhelye megtelt, vagy a tartalom hibás).', true); return false;
 }
+function sendContent(win) {
+  const o = siteOrigin(); if (!win || !o) return false;
+  try { win.postMessage({ type: 'gy-pv-content', content: X.buildPublic() }, o); return true; }
+  catch (e) { console.error(e); X.toast('Az előnézet adatait nem sikerült elküldeni az oldalnak.', true); return false; }
+}
+window.addEventListener('message', ev => {   // az oldal kéri a vázlatot
+  const d = ev.data; if (!d || d.type !== 'gy-pv-hello' || ev.origin !== siteOrigin() || !PVWIN.has(ev.source)) return;
+  pvHello = true; sendContent(ev.source);
+});
 const prevUrl = p => { const b = baseUrl(), [f, h] = p.split('#'); return b + f + '?gy_preview=1' + (h ? '#' + h : ''); };
 function openPrev(t) {
   const list = PREV[t]; if (!list) return;
-  if (!baseUrl()) return X.toast('Az előnézet csak akkor működik, ha az admin és a weboldal ugyanazon a címen (ugyanabban a tárházban) van.', true);
-  if (!writePrev()) return;
+  const msg = !sameOrigin();
+  if (!baseUrl()) return X.toast('Az előnézethez add meg a Beállításokban a weboldal címét.', true);
+  if (!msg && !writePrev()) return;
   let o = $('#ux-prev');
   if (!o) { o = document.createElement('div'); o.id = 'ux-prev'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', 'Előnézet'); document.body.appendChild(o); }
   o.innerHTML = `<div class="uxp-bar"><b class="uxp-t">${ico('eye', 18)} Előnézet</b><select id="uxp-page" aria-label="Oldal">${list.map(([n, p], i) => `<option value="${i}">${esc(n)}</option>`).join('')}</select>
     <span class="uxp-dev" role="group" aria-label="Eszköz mérete"><button data-dev="390" title="Telefon" class="on">${ico('mobile', 18)}</button><button data-dev="820" title="Tablet">${ico('tablet', 18)}</button><button data-dev="full" title="Asztali gép">${ico('monitor', 18)}</button></span>
     <button id="uxp-reload" title="Frissítés a legfrissebb vázlattal">${ico('sync', 17)}<span class="hl"> Frissítés</span></button><button id="uxp-open" title="Megnyitás új lapon">${ico('ext', 17)}</button><span class="grow"></span><span class="uxp-note">Nem közzétett vázlat – a látogatók ezt még nem látják</span><button id="uxp-x" title="Bezárás">${ico('close', 18)}</button></div>
     <div class="uxp-stage"><iframe id="uxp-f" name="gy-preview-frame" title="Az oldal előnézete" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe></div>`;
-  o.hidden = false; document.body.classList.add('ux-noscroll');
-  const f = $('#uxp-f'), sel = $('#uxp-page'); const dev = w => { f.style.width = w === 'full' ? '100%' : w + 'px'; o.querySelectorAll('[data-dev]').forEach(b => b.classList.toggle('on', b.dataset.dev === w)); };
+  o.hidden = false; document.body.classList.add('ux-noscroll'); PVWIN.clear(); pvHello = false;
+  const f = $('#uxp-f'), sel = $('#uxp-page'); PVWIN.add(f.contentWindow);
+  const dev = w => { f.style.width = w === 'full' ? '100%' : w + 'px'; o.querySelectorAll('[data-dev]').forEach(b => b.classList.toggle('on', b.dataset.dev === w)); };
   const load = () => { f.src = prevUrl(list[+sel.value][1]); };
+  f.addEventListener('load', () => { if (msg) sendContent(f.contentWindow); });   // minden betöltés után a legfrissebb vázlat (azonos tartalomnál az oldal nem tölt újra)
   sel.onchange = load; o.querySelectorAll('[data-dev]').forEach(b => b.onclick = () => dev(b.dataset.dev));
-  $('#uxp-reload').onclick = () => { if (writePrev()) load(); };
-  $('#uxp-open').onclick = () => { if (writePrev()) window.open(prevUrl(list[+sel.value][1]), '_blank', 'noopener'); };
+  $('#uxp-reload').onclick = () => { if (msg) sendContent(f.contentWindow); else if (writePrev()) load(); };
+  $('#uxp-open').onclick = () => {
+    if (msg) { const w = window.open(prevUrl(list[+sel.value][1]), '_blank'); if (w) PVWIN.add(w); }
+    else if (writePrev()) window.open(prevUrl(list[+sel.value][1]), '_blank', 'noopener');
+  };
   $('#uxp-x').onclick = closePrev; dev(matchMedia('(max-width:760px)').matches ? 'full' : '390'); load(); $('#uxp-x').focus();
+  if (msg) setTimeout(() => { if (!pvHello && !$('#ux-prev').hidden) X.toast('Az oldal nem kért vázlatot. A weboldal gy-content.js fájljában a PREVIEW_ORIGINS listába ezt a címet kell beírni: ' + location.origin + ' – és az oldalnak a legújabb csomagból kell futnia. (Ha az oldal már mutatja a vázlatot, ez az üzenet figyelmen kívül hagyható.)', true); }, 7000);
 }
-function closePrev() { const o = $('#ux-prev'); if (!o) return; o.hidden = true; o.innerHTML = ''; document.body.classList.remove('ux-noscroll'); clearTimeout(prevTimer); prevTimer = setTimeout(() => LS.del('gy_preview_content'), 2 * 60 * 1000); }
+function closePrev() { const o = $('#ux-prev'); if (!o) return; o.hidden = true; o.innerHTML = ''; PVWIN.clear(); document.body.classList.remove('ux-noscroll'); clearTimeout(prevTimer); prevTimer = setTimeout(() => LS.del('gy_preview_content'), 2 * 60 * 1000); }
 
 /* ---------- felhasználók és jogosultságok (csak tulajdonosnak) ---------- */
 function permView() {

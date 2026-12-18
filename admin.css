@@ -75,3 +75,14 @@ body.ux-noscroll{overflow:hidden}
 .uxp-stage{flex:1;overflow:auto;background:#cfd8d2;padding:12px;display:flex;justify-content:center}
 #uxp-f{border:0;background:#fff;height:100%;min-height:480px;border-radius:10px;box-shadow:0 6px 24px #0004;max-width:100%}
 @media(max-width:760px){.layout{flex-direction:column;align-items:stretch}nav{position:static;width:100%;max-height:44vh;display:block;border-right:0;border-bottom:1px solid #dde5df}nav button{white-space:normal;width:100%}.hbtn .hl{display:none}.uxp-note,.uxp-bar .hl{display:none}.uxp-stage{padding:0}#uxp-f{border-radius:0}}
+
+/* ===== Főoldali panelszerkesztő: blokkok, gombminta, ikon-választó ===== */
+.pe-b{gap:8px}.pe-ty{min-width:62px;color:#1b5e20}
+.pe-sw{display:inline-flex;align-items:center;justify-content:center;min-width:64px;padding:6px 12px;border-radius:10px;font-weight:700;font-size:.85rem}
+#pp-ico{position:fixed;inset:0;z-index:70;background:#0009;display:flex;align-items:center;justify-content:center;padding:12px}
+.ppi-box{background:#fff;border-radius:14px;max-width:720px;width:100%;max-height:88vh;display:flex;flex-direction:column;gap:10px;padding:14px;box-shadow:0 10px 40px #0006}
+.ppi-top{display:flex;justify-content:space-between;align-items:center}.ppi-top button{width:auto}
+.ppi-pos{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:.9rem}.ppi-pos label{display:inline-flex;gap:5px;align-items:center;margin:0}
+.ppi-grid{overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;padding:2px}
+.ppi-grid button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px;border:1px solid #dde5df;background:#fafcfb;color:#1b2b22;border-radius:10px;cursor:pointer;width:auto}
+.ppi-grid button:hover,.ppi-grid button:focus-visible{border-color:#2e7d32;background:#e8f5e9}.ppi-grid small{font-size:.7rem;color:#68786d;text-align:center;overflow:hidden;text-overflow:ellipsis;max-width:100%}
