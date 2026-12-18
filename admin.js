@@ -140,7 +140,7 @@ function fromPub(P) {
     kartyak: normKartyak(P.kartyak), menu: normMenu(P.menu), ai: normAi(P.ai), hirlevel: normHirlevel(P.hirlevel), dokumentumtar: docDefaults(JSON.parse(JSON.stringify(P.dokumentumtar || DEFAULT_DOC)), P.dokumentumtar ? (P.dokumentumtarV || 1) : 2),
     rendkivuli: (P.rendkivuli || []).map(x => ({ id: uid(), title: excTitle(x), ...x })), szinezok: (P.szinezok || DEFAULT_COL).map(c => ({ ...c })), szovegek: P.szovegek || {}, velemenyek: (P.velemenyek || DEFAULT_VEL).map(v => ({ id: uid(), title: v.text, stars: v.stars || 5, source: v.source || 'Google-értékelés' })),
     hirek: (P.hirek || []).map(h => ({ id: uid(), title: h.title || '', date: h.date || '', text: h.text || '', images: (h.refs || h.images || []).map((r, i) => ({ ref: String(r), size: ((h.sizes || [])[i]) || 100 })), fbUrl: h.fbUrl || '', fbLabel: h.fbLabel || '', fbHide: !!h.fbHide, fbEmbed: h.fbEmbed || '' })),
-    receptek: (P.receptek || []).map(r => ({ id: uid(), ...r })), blog: (P.blog || []).map(b => ({ id: uid(), ...b })),
+    receptek: (P.receptek || []).map(r => { const cs = recCatsOf(r); return { id: uid(), ...r, cat: cs[0] || '', cats: cs, photos: (r.photos || []).map(p => ({ id: uid(), p: String(p.src || ''), pend: false, cap: p.cap || '' })) }; }), blog: (P.blog || []).map(b => ({ id: uid(), ...b })),
     hirdetesek: (P.hirdetesek || []).map(a => ({ id: uid(), file: String(a.src || '').replace(/^hirdetesek\//, ''), href: a.href || '', alt: a.alt || '', from: a.from || '', to: a.to || '', newTab: !!a.newTab }))
   };
 }
@@ -152,7 +152,7 @@ async function loadAll() {
   const P = published || {}, D = fromPub(P);
   S.contact = m.contact || D.contact; S.impresszum = m.impresszum || D.impresszum; S.adatkezeles = m.adatkezeles || D.adatkezeles;
   S.receptek = (m.receptek && m.receptek.list) || D.receptek; S.blog = (m.blog && m.blog.list) || D.blog; S.hirek = (m.hirek && m.hirek.list) || D.hirek; S.szovegek = (m.szovegek && m.szovegek.map) || D.szovegek; S.szinezok = (m.szinezok && m.szinezok.list) || D.szinezok; S.rendkivuli = (m.rendkivuli && m.rendkivuli.list) || D.rendkivuli; S.kartyak = normKartyak(m.kartyak && m.kartyak.jatekok ? m.kartyak : D.kartyak); S.dokumentumtar = (m.dokumentumtar && m.dokumentumtar.list) ? docDefaults(m.dokumentumtar.list, m.dokumentumtar.v || 1) : D.dokumentumtar; S.rendkivuli.forEach(x => { x.id = x.id || uid(); x.title = excTitle(x); }); S.velemenyek = (m.velemenyek && m.velemenyek.list) || D.velemenyek; S.pwa = Object.assign({ def: false, android: false, ios: false, bg: '#ffffff' }, m.pwa || {}, { pend: (m.pwa && m.pwa.pend) || {} }); delete S.pwa.custom; delete S.pwa.pending; S.hirdetesek = (m.hirdetesek && m.hirdetesek.list) || D.hirdetesek;
-  S.receptek.forEach(r => r.id = r.id || uid()); S.receptKat = (m.receptek && Array.isArray(m.receptek.cats)) ? m.receptek.cats : []; normRecKat(); S.blog.forEach(b => b.id = b.id || uid()); S.hirek.forEach(h => h.id = h.id || uid());
+  S.receptek.forEach(r => r.id = r.id || uid()); S.receptKat = (m.receptek && Array.isArray(m.receptek.cats)) ? m.receptek.cats : ((m.receptek && m.receptek.list) ? [] : recKatFromPub(P, S.receptek)); normRecKat(); recPreload(); S.blog.forEach(b => b.id = b.id || uid()); S.hirek.forEach(h => h.id = h.id || uid());
   meta = m.meta || { cookieVersion: (P.cookieVersion || 1), stats: P.stats || { mode: 'apps-script' }, publishedHash: '' };
   S.menu = (m.menu && m.menu.nav) ? normMenu(m.menu) : D.menu;
   S.ai = (m.ai && typeof m.ai === 'object' && 'enabled' in m.ai) ? normAi(m.ai) : D.ai;
@@ -176,7 +176,7 @@ async function syncFromPublished() {
   await adoptPublished(P); toast('Szinkronizálva a közzétett oldallal.'); go('attekintes');
 }
 async function adoptPublished(P) {
-  published = P; Object.assign(S, fromPub(P)); S.receptKat = []; normRecKat();
+  published = P; Object.assign(S, fromPub(P)); S.receptKat = recKatFromPub(P, S.receptek); normRecKat(); recPreload();
   meta.cookieVersion = P.cookieVersion || 1; meta.stats = P.stats || { mode: 'apps-script' };
   for (const a of S.hirdetesek) await idb.del('ad:' + a.id);
   meta.publishedHash = draftHash(); meta.publishedRev = P.rev || 0; syncState = '';
@@ -197,11 +197,11 @@ function resolveRef(ref, files) {       // „AD1” vagy „kep.png” → a t�
 const pubNews = (h, imgs) => ({ title: h.title, date: h.date, text: h.text, images: imgs || h.images.map(i => i.ref), refs: h.images.map(i => i.ref), sizes: h.images.map(i => i.size || 100), fbUrl: h.fbUrl || '', fbLabel: h.fbLabel || '', fbHide: !!h.fbHide, fbEmbed: h.fbEmbed || '' });
 let lastPubWarn = '';
 const PUBSKIP = { col: new Set(), dok: new Set(), kfile: new Set(), kicon: new Set(), pwa: new Set() };   // a közzétételnél sikertelen elemek: ezek kimaradnak, a többi megjelenik
-function buildPublic(adFinal, blogFinal, newsFinal) {
+function buildPublic(adFinal, blogFinal, newsFinal, recFinal, prev) {
   const c = S.contact;
   return { schema: 1, cookieVersion: meta.cookieVersion || 1, contact: c.contact, hours: c.hours,
     impresszum: S.impresszum, adatkezeles: S.adatkezeles,
-    receptek: recPubList().map(({ id, ...r }) => r), blog: blogFinal || S.blog.map(b => ({ title: b.title, date: b.date, body: b.body, image: b.image || '', imageAlt: b.imageAlt || '', imageSize: b.imageSize || 100 })),
+    receptek: recPubList().map(r => pubRecipe(r, recFinal && recFinal.get(r.id), prev)), receptekKat: recKatPub(), blog: blogFinal || S.blog.map(b => ({ title: b.title, date: b.date, body: b.body, image: b.image || '', imageAlt: b.imageAlt || '', imageSize: b.imageSize || 100 })),
     hirek: newsFinal || S.hirek.map(h => pubNews(h)),
     rendkivuli: S.rendkivuli.map(({ id, title, ...r }) => r), szinezok: S.szinezok.filter(c => !PUBSKIP.col.has(c.id)).map(c => ({ id: c.id, title: c.title, full: c.full, thumb: c.thumb })), szovegek: S.szovegek, velemenyek: S.velemenyek.map(v => ({ text: v.title, stars: v.stars || 5, source: v.source || 'Google-értékelés' })), pwa: { def: !!S.pwa.def && !PUBSKIP.pwa.has('def'), android: !!S.pwa.android && !PUBSKIP.pwa.has('android'), ios: !!S.pwa.ios && !PUBSKIP.pwa.has('ios') },
     kartyak: pubKartyak(), menu: S.menu, ai: normAi(S.ai), hirlevel: pubHirlevel(), dokumentumtar: S.dokumentumtar.filter(d => !(d.kind === 'file' && PUBSKIP.dok.has(d.id))).map(({ pend, ...r }) => PUBSKIP.dok.has(r.id) ? { ...r, file: '', fname: '', label: undefined } : r), dokumentumtarV: 2,
@@ -224,8 +224,12 @@ function diff() {
   const ld = (tab, label, cur, pub, keyF, cmpF) => { const pm = new Map((pub || []).map(x => [keyF(x), x])), seen = new Set();
     cur.forEach(x => { const k = keyF(x); seen.add(k); const p = pm.get(k); if (!p) add(tab, 'új', label + ': ' + k, x.id); else if (canon(cmpF(x)) !== canon(cmpF(p))) add(tab, 'módosítva', label + ': ' + k, x.id); });
     (pub || []).forEach(p => { if (!seen.has(keyF(p))) { add(tab, 'törölve', label + ': ' + keyF(p)); (del[tab] = del[tab] || []).push(keyF(p)); } }); };
-  ld('receptek', 'Recept', S.receptek, P.receptek, x => x.name, ({ id, isNew, ...r }) => r);
-  { const pn = (P.receptek || []).map(x => x.name), cn = recPubList().map(x => x.name).filter(n => pn.includes(n)), pf = pn.filter(n => cn.includes(n)); if (canon(pf) !== canon(cn)) add('receptek', 'módosítva', 'Receptek és kategóriák sorrendje'); }
+  { const rcmp = r => { const { id, isNew, photos, cat, cats, ...x } = r; return { ...x, cats: recCatsOf(r), photos: (photos || []).map(p => ({ src: p.src || p.p, cap: p.cap || '' })) }; };
+    ld('receptek', 'Recept', S.receptek, P.receptek, x => x.name, rcmp);
+    const pl = P.receptek || [], pk = (P.receptekKat && P.receptekKat.length) ? P.receptekKat.map(k => ({ n: k.name, i: (k.idx || []).map(j => (pl[j] || {}).name) }))
+      : (() => { const o = []; pl.forEach(r => recCatsOf(r).forEach(c => { if (!o.find(z => z.n === c)) o.push({ n: c, i: [] }); o.find(z => z.n === c).i.push(r.name); })); return o; })();
+    const cl = recPubList(), dk = recKatPub().map(k => ({ n: k.name, i: k.idx.map(j => cl[j].name) }));
+    if (canon(pk) !== canon(dk)) add('receptek', 'módosítva', 'Receptek kategóriái és sorrendjük'); }
   ld('blog', 'Blog', S.blog, P.blog, x => x.title, b => ({ title: b.title, date: b.date, body: b.body, image: b.pending ? '#új' : (b.image || ''), imageAlt: b.imageAlt || '', imageSize: b.imageSize || 100 }));
   ld('hirek', 'Hír', S.hirek, P.hirek, x => x.title, h => ({ title: h.title, date: h.date, text: h.text, refs: h.refs || (h.images || []).map(i => typeof i === 'string' ? i : i.ref), sizes: h.sizes || (h.images || []).map(i => (i && i.size) || 100), fbUrl: h.fbUrl || '', fbLabel: h.fbLabel || '', fbHide: !!h.fbHide, fbEmbed: h.fbEmbed || '' }));
   const ads = a => ({ f: a.pending ? '#új' : a.file, href: a.href || '', alt: a.alt || '', from: a.from || '', to: a.to || '', newTab: !!a.newTab });
@@ -286,6 +290,8 @@ const nameExt = n => { const m = /\.([A-Za-z0-9]{1,8})$/.exec(String(n || '')); 
 function usedPaths() {
   const u = new Set();
   S.blog.forEach(b => b.image && u.add(b.image));
+  S.receptek.forEach(r => (r.photos || []).forEach(p => p.p && u.add(p.p)));
+  if (RF) RF.photos.forEach(p => p.p && u.add(p.p));
   S.hirek.forEach(h => (h.images || []).forEach(i => u.add(i.ref)));
   if (NEWS) (NEWS.images || []).forEach(i => u.add(i.ref));
   S.szinezok.forEach(c => { u.add(c.full); u.add(c.thumb); });
@@ -381,50 +387,62 @@ function listView(key, title, items, label, sub, tabKey, reorder) {
   $('#q').oninput = draw; draw();
   const d = DF.del[tabKey]; if (d && d.length) $('#dels').innerHTML = '<div class="chgbar"><b>Törölve, a közzétételig még látszik az élő oldalon:</b> ' + d.map(esc).join(', ') + '</div>';
 }
-/* --- receptek: kategóriák (a receptek oldal fülei), sorrendek --- */
+/* --- receptek: kategóriák (a receptek oldal fülei), több kategória egy recepthez, kategóriánkénti sorrend, fényképek --- */
 function recKey(s) { return String(s || '').trim().toLowerCase(); }
-function normRecKat() {   // a kategórialista és a receptek egyezzenek: a hiányzót felveszi, az ismétlődőt összevonja
+function recCatsOf(r) { const a = (Array.isArray(r.cats) && r.cats.length) ? r.cats : (r.cat ? [r.cat] : []); return a.map(x => String(x || '').trim()).filter(Boolean); }
+const hasCat = (r, n) => recCatsOf(r).some(c => recKey(c) === recKey(n));
+function dropCat(r, n) { r.cats = recCatsOf(r).filter(c => recKey(c) !== recKey(n)); r.cat = r.cats[0] || ''; }
+const RECPEND = new Map();   // még nem közzétett fényképek adatai a memóriában (az előnézethez)
+async function recPreload() { for (const r of S.receptek) for (const p of (r.photos || [])) if (p.pend && !RECPEND.has(p.id)) { try { const d = await idb.get('rec:' + r.id + ':' + p.id); if (d) RECPEND.set(p.id, d); } catch (e) {} } }
+/* a kategórialista és a receptek egyezzenek: a hiányzó kategóriát felveszi, az ismétlődőt összevonja, a kategóriánkénti sorrendet rendbe teszi */
+function normRecKat() {
   const seen = new Set(), out = [];
-  (Array.isArray(S.receptKat) ? S.receptKat : []).forEach(k => { const n = String((k && k.name) || '').trim().slice(0, 40); if (!n || seen.has(recKey(n))) return; seen.add(recKey(n)); out.push({ id: (k && k.id) || uid(), name: n }); });
-  (S.receptek || []).forEach(r => { const n = String(r.cat || '').trim(); if (!n) return; const f = out.find(k => recKey(k.name) === recKey(n)); if (f) r.cat = f.name; else out.push({ id: uid(), name: n }); });
+  (Array.isArray(S.receptKat) ? S.receptKat : []).forEach(k => { const n = String((k && k.name) || '').trim().slice(0, 40); if (!n || seen.has(recKey(n))) return; seen.add(recKey(n)); out.push({ id: (k && k.id) || uid(), name: n, ord: Array.isArray(k && k.ord) ? k.ord.slice() : [] }); });
+  (S.receptek || []).forEach(r => { const cs = []; recCatsOf(r).forEach(n => { let f = out.find(k => recKey(k.name) === recKey(n)); if (!f) { f = { id: uid(), name: n.slice(0, 40), ord: [] }; out.push(f); } if (!cs.includes(f.name)) cs.push(f.name); }); r.cats = cs; r.cat = cs[0] || ''; });
+  out.forEach(k => { const mem = S.receptek.filter(r => r.cats.includes(k.name)).map(r => r.id), want = new Set(mem), o = []; k.ord.forEach(id => { if (want.has(id) && !o.includes(id)) o.push(id); }); mem.forEach(id => { if (!o.includes(id)) o.push(id); }); k.ord = o; });
   S.receptKat = out;
 }
-/* a közzétett sorrend: kategóriánként csoportosítva, a kategóriák sorrendjében; a csoporton belül a listabeli sorrend (stabil) */
-function recPubList() { const ks = (S.receptKat || []).map(k => recKey(k.name)), rank = r => { const j = ks.indexOf(recKey(r.cat)); return j < 0 ? ks.length : j; };
-  return S.receptek.map((r, i) => [r, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map(x => x[0]); }
+/* egy kategória receptei a kategória saját sorrendjében (nem módosít semmit) */
+function recKatOrder(k) { const mem = S.receptek.filter(r => hasCat(r, k.name)), by = new Map(mem.map(r => [r.id, r])), out = [];
+  (k.ord || []).forEach(id => { const r = by.get(id); if (r && !out.includes(r)) out.push(r); }); mem.forEach(r => { if (!out.includes(r)) out.push(r); }); return out; }
+/* a közzétett lista („Összes” nézet): a kategóriák sorrendjében, kategóriánként a saját sorrendjükben, ismétlés nélkül */
+function recPubList() { const seen = new Set(), out = [];
+  (S.receptKat || []).forEach(k => recKatOrder(k).forEach(r => { if (!seen.has(r.id)) { seen.add(r.id); out.push(r); } }));
+  S.receptek.forEach(r => { if (!seen.has(r.id)) { seen.add(r.id); out.push(r); } }); return out; }
+/* kategóriánként: a közzétett lista indexei a kategória saját sorrendjében (a weboldal ebből építi a füleket) */
+function recKatPub() { const list = recPubList(), pos = new Map(list.map((r, i) => [r.id, i]));
+  return (S.receptKat || []).map(k => ({ name: k.name, idx: recKatOrder(k).map(r => pos.get(r.id)) })).filter(k => k.idx.length); }
+function recKatFromPub(P, list) { return (P.receptekKat || []).map(k => ({ id: uid(), name: String((k && k.name) || ''), ord: ((k && k.idx) || []).map(j => list[j] && list[j].id).filter(Boolean) })); }
+function pubRecipe(r, fin, prev) { const { id, isNew, photos, ...x } = r, cs = recCatsOf(r);
+  return { ...x, cat: cs[0] || '', cats: cs, photos: fin || (photos || []).map(p => ({ src: (prev && p.pend && RECPEND.has(p.id)) ? RECPEND.get(p.id) : p.p, cap: p.cap || '' })) }; }
 function saveRec() { normRecKat(); return saveDoc('receptek', { list: S.receptek, cats: S.receptKat }); }
+
 V.receptek = () => {
   normRecKat();
-  const cnt = n => S.receptek.filter(r => r.cat === n).length;
   $('#main').innerHTML = `<h2>Receptek</h2>${chgBanner('receptek')}
   <div class="card"><h3 style="margin-top:0">Kategóriák – a receptek oldal fülei</h3>
-  <p class="muted">A fülek ebben a sorrendben jelennek meg (az „Összes” mindig az első). A kategória neve a fül felirata. A nevek és a sorrendek a közzétételkor lépnek életbe. Üres kategória a látogatóknak nem látszik.</p>
+  <p class="muted">A fülek ebben a sorrendben jelennek meg (az „Összes” mindig az első). A kategória neve a fül felirata. Egy recept több kategóriában is szerepelhet, és minden kategóriának saját recept-sorrendje van. Minden a közzétételkor lép életbe. Üres kategória a látogatóknak nem látszik.</p>
   <div id="rk-list"></div>
   <div class="row"><input id="rk-new-name" maxlength="40" placeholder="Új kategória neve" style="max-width:260px"><button class="primary" data-act="rk-add">+ Új kategória</button></div></div>
   <div class="row"><button class="primary" data-act="new-recept">+ Új recept</button><input id="q" placeholder="Keresés…" style="max-width:260px"></div><div id="list"></div><div id="dels"></div>`;
-  $('#rk-list').innerHTML = S.receptKat.map((k, i) => `<div class="item"><div class="t"><b>${esc(k.name)}</b><small>${cnt(k.name)} recept${cnt(k.name) ? '' : ' – üres, a látogatók nem látják'}</small></div><button data-act="rk-up" data-i="${i}" title="Feljebb" aria-label="Feljebb" ${i ? '' : 'disabled'}>▲</button><button data-act="rk-down" data-i="${i}" title="Lejjebb" aria-label="Lejjebb" ${i < S.receptKat.length - 1 ? '' : 'disabled'}>▼</button><button data-act="edit-rkat" data-id="${esc(k.id)}">Szerkesztés</button><button class="danger" data-act="rk-del" data-id="${esc(k.id)}">Törlés</button></div>`).join('') || '<p class="muted">Még nincs kategória.</p>';
+  $('#rk-list').innerHTML = S.receptKat.map((k, i) => { const n = recKatOrder(k).length; return `<div class="item"><div class="t"><b>${esc(k.name)}</b><small>${n} recept${n ? '' : ' – üres, a látogatók nem látják'}</small></div><button data-act="rk-up" data-i="${i}" title="Feljebb" aria-label="Feljebb" ${i ? '' : 'disabled'}>▲</button><button data-act="rk-down" data-i="${i}" title="Lejjebb" aria-label="Lejjebb" ${i < S.receptKat.length - 1 ? '' : 'disabled'}>▼</button><button data-act="edit-rkat" data-id="${esc(k.id)}">Szerkesztés</button><button class="danger" data-act="rk-del" data-id="${esc(k.id)}">Törlés</button></div>`; }).join('') || '<p class="muted">Még nincs kategória.</p>';
   const draw = () => {
-    const q = $('#q').value.trim().toLowerCase(), opts = c => S.receptKat.map(k => `<option value="${esc(k.name)}" ${k.name === c ? 'selected' : ''}>${esc(k.name)}</option>`).join('');
+    const q = $('#q').value.trim().toLowerCase();
     $('#list').innerHTML = S.receptKat.map(k => {
-      const grp = S.receptek.filter(r => r.cat === k.name), rows = grp.filter(r => !q || (r.name || '').toLowerCase().includes(q));
+      const grp = recKatOrder(k), rows = grp.filter(r => !q || (r.name || '').toLowerCase().includes(q));
       if (!rows.length) return '';
-      return `<h3 style="margin:18px 0 4px">${esc(k.name)} <span class="muted">(${grp.length})</span></h3>` + rows.map(x => { const gi = grp.indexOf(x);
-        return `<div class="item ${DF.items[x.id] ? 'changed' : ''}"><div class="t"><b>${esc(x.name)}</b>${chg(x.id)}<small>${esc(x.serv || '')}</small></div><select data-reccat="${esc(x.id)}" aria-label="Melyik kategóriához tartozik" style="max-width:170px">${opts(x.cat)}</select>${q ? '' : `<button data-act="rec-up" data-id="${esc(x.id)}" title="Feljebb" aria-label="Feljebb" ${gi ? '' : 'disabled'}>▲</button><button data-act="rec-down" data-id="${esc(x.id)}" title="Lejjebb" aria-label="Lejjebb" ${gi < grp.length - 1 ? '' : 'disabled'}>▼</button>`}<button data-act="edit-recept" data-id="${esc(x.id)}">Szerkesztés</button><button class="danger" data-act="del-recept" data-id="${esc(x.id)}">Törlés</button></div>`; }).join('');
+      return `<h3 style="margin:18px 0 4px">${esc(k.name)} <span class="muted">(${grp.length})</span></h3>` + rows.map(x => { const gi = grp.indexOf(x), cs = recCatsOf(x), more = S.receptKat.filter(o => !hasCat(x, o.name)), oth = cs.filter(c => recKey(c) !== recKey(k.name));
+        return `<div class="item ${DF.items[x.id] ? 'changed' : ''}"><div class="t"><b>${esc(x.name)}</b>${chg(x.id)}<small>${esc(x.serv || '')}${oth.length ? ' · még itt is: ' + esc(oth.join(', ')) : ''}${(x.photos || []).length ? ' · ' + x.photos.length + ' fénykép' : ''}</small></div>${more.length ? `<select data-recadd="${esc(x.id)}" aria-label="Hozzáadás másik kategóriához" style="max-width:150px"><option value="">＋ másik kategória…</option>${more.map(o => `<option value="${esc(o.name)}">${esc(o.name)}</option>`).join('')}</select>` : ''}${cs.length > 1 ? `<button data-act="rec-unlink" data-id="${esc(x.id)}" data-k="${esc(k.id)}" title="Kivétel ebből a kategóriából" aria-label="Kivétel ebből a kategóriából">✕</button>` : ''}${q ? '' : `<button data-act="rec-up" data-id="${esc(x.id)}" data-k="${esc(k.id)}" title="Feljebb" aria-label="Feljebb" ${gi ? '' : 'disabled'}>▲</button><button data-act="rec-down" data-id="${esc(x.id)}" data-k="${esc(k.id)}" title="Lejjebb" aria-label="Lejjebb" ${gi < grp.length - 1 ? '' : 'disabled'}>▼</button>`}<button data-act="edit-recept" data-id="${esc(x.id)}">Szerkesztés</button><button class="danger" data-act="del-recept" data-id="${esc(x.id)}">Törlés</button></div>`; }).join('');
     }).join('') || '<p class="muted">Nincs elem.</p>';
   };
   $('#q').oninput = draw; draw();
   const d = DF.del.receptek; if (d && d.length) $('#dels').innerHTML = '<div class="chgbar"><b>Törölve, a közzétételig még látszik az élő oldalon:</b> ' + d.map(esc).join(', ') + '</div>';
 };
-function recMoveInGroup(id, dir) {   // a recept a saját kategóriáján belül lép feljebb / lejjebb
-  const r = S.receptek.find(x => x.id === id); if (!r) return;
-  const idx = S.receptek.map((x, i) => x.cat === r.cat ? i : -1).filter(i => i >= 0), p = idx.indexOf(S.receptek.indexOf(r)), q = p + dir;
-  if (q < 0 || q >= idx.length) return; const A = idx[p], B = idx[q]; [S.receptek[A], S.receptek[B]] = [S.receptek[B], S.receptek[A]];
-}
 function recKatForm(id) {
   const k = S.receptKat.find(x => x.id === id); if (!k) return go('receptek');
-  const mem = S.receptek.filter(r => r.cat === k.name);
+  const mem = recKatOrder(k);
   $('#main').innerHTML = `<h2>Kategória szerkesztése</h2><div class="card"><label for="rk-name">A kategória (fül) címe</label><input id="rk-name" maxlength="40" value="${esc(k.name)}">
-  <p class="muted">Átnevezéskor a benne lévő recepteknél is automatikusan átíródik. Hogy melyik recept melyik kategóriához tartozzon, a receptek listájában a recept melletti legördülőben állíthatod.</p>
+  <p class="muted">Átnevezéskor a benne lévő recepteknél is átíródik. Hogy melyik recept melyik kategóriákhoz tartozzon, a receptek listájában (legördülő és ✕) vagy a recept szerkesztésénél állíthatod.</p>
   <p><b>Ide tartozik (${mem.length}):</b> ${mem.map(r => esc(r.name)).join(', ') || '–'}</p>
   <div class="row"><button class="primary" data-act="save-rkat" data-id="${esc(k.id)}">Mentés (vázlat)</button><button data-act="back">Mégse</button></div></div>`;
 }
@@ -438,37 +456,62 @@ function recKatName(raw, exceptId) {   // érvényes, egyedi kategórianév vagy
 }
 function recKatDelForm(id) {
   const k = S.receptKat.find(x => x.id === id); if (!k) return go('receptek');
-  const mem = S.receptek.filter(r => r.cat === k.name), others = S.receptKat.filter(x => x.id !== id);
-  $('#main').innerHTML = `<h2>Kategória törlése: „${esc(k.name)}”</h2><div class="card"><p>A kategóriában <b>${mem.length}</b> recept van. Mi legyen velük?</p>
+  const only = recKatOrder(k).filter(r => recCatsOf(r).length === 1), others = S.receptKat.filter(x => x.id !== id);
+  $('#main').innerHTML = `<h2>Kategória törlése: „${esc(k.name)}”</h2><div class="card"><p>A kategóriában <b>${only.length}</b> olyan recept van, amely csak ebbe tartozik: ${only.map(r => esc(r.name)).join(', ')}. Mi legyen velük? (A többi recept más kategóriákban is szerepel, azokban megmarad.)</p>
   <p><label class="inl"><input type="radio" name="rk-mode" value="move" ${others.length ? 'checked' : 'disabled'}> Áthelyezem őket ide:</label> <select id="rk-target" ${others.length ? '' : 'disabled'}>${others.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select></p>
   <p><label class="inl"><input type="radio" name="rk-mode" value="del" ${others.length ? '' : 'checked'}> A recepteket is törlöm (a közzétételig még látszanak az élő oldalon)</label></p>
   ${others.length ? '' : '<p class="muted">Nincs másik kategória, ahová át lehetne helyezni őket. Előbb hozz létre egy újat, ha meg akarod tartani a recepteket.</p>'}
   <div class="row"><button class="danger" data-act="rk-del-go" data-id="${esc(k.id)}">Kategória törlése</button><button data-act="back">Mégse</button></div></div>`;
 }
-document.addEventListener('change', async e => {   // recept áthelyezése másik kategóriába (legördülő a listában)
-  const s = e.target; if (!s.dataset || !s.dataset.reccat || tab !== 'receptek') return;
-  const r = S.receptek.find(x => x.id === s.dataset.reccat); if (!r || r.cat === s.value) return;
-  try { r.cat = s.value; S.receptek.splice(S.receptek.indexOf(r), 1); S.receptek.push(r); await saveRec(); toast('Áthelyezve (vázlat).'); go('receptek'); } catch (err) { fail(err); }
+document.addEventListener('change', async e => {   // recept hozzáadása másik kategóriához (legördülő a listában)
+  const s = e.target; if (!s.dataset || !s.dataset.recadd || tab !== 'receptek' || !s.value) return;
+  const r = S.receptek.find(x => x.id === s.dataset.recadd); if (!r || hasCat(r, s.value)) return;
+  try { r.cats = recCatsOf(r).concat(s.value); await saveRec(); toast('Hozzáadva a kategóriához (vázlat).'); go('receptek'); } catch (err) { fail(err); }
 });
 const lines = id => $(id).value.split('\n').map(x => x.trim()).filter(Boolean);
+let RF = null;   // a megnyitott receptűrlap fényképeinek állapota
+const recPhotoSrc = p => p.pend ? (RECPEND.get(p.id) || '') : (siteBase() + p.p);
+function recPhotosHtml() {
+  return RF.photos.map((p, i) => `<div class="item"><img alt="" src="${esc(recPhotoSrc(p))}" style="width:84px;height:64px;object-fit:cover;border-radius:8px;background:#eef2ef"><div class="t"><input data-rpcap="${i}" maxlength="200" placeholder="Képaláírás (nem kötelező)" value="${esc(p.cap || '')}"><small>${p.pend ? 'új kép, még nincs közzétéve' : esc(p.p)}</small></div><button data-act="rp-up" data-i="${i}" title="Feljebb" aria-label="Feljebb" ${i ? '' : 'disabled'}>▲</button><button data-act="rp-down" data-i="${i}" title="Lejjebb" aria-label="Lejjebb" ${i < RF.photos.length - 1 ? '' : 'disabled'}>▼</button><button class="danger" data-act="rp-rm" data-i="${i}" title="Kép eltávolítása" aria-label="Kép eltávolítása">✕</button></div>`).join('') || '<p class="muted">Még nincs fénykép.</p>';
+}
 function receptForm(id) {
-  const r = S.receptek.find(x => x.id === id) || { id: uid(), name: '', cat: '', desc: '', serv: '', prep: '', cook: '', oven: '', ingredients: [], steps: [], tip: '', allergens: '', isNew: true };
-  normRecKat(); const cats = S.receptKat.map(k => k.name);
+  const r = S.receptek.find(x => x.id === id) || { id: uid(), name: '', cat: '', cats: [], desc: '', serv: '', prep: '', cook: '', oven: '', ingredients: [], steps: [], tip: '', allergens: '', photos: [], isNew: true };
+  normRecKat(); const on = recCatsOf(r);
+  RF = { id: r.id, photos: (r.photos || []).map(p => ({ ...p })), removed: [] };
   $('#main').innerHTML = `<h2>${r.isNew ? 'Új recept' : 'Recept szerkesztése'}</h2><div class="card"><label>Név</label><input id="r-name" value="${esc(r.name)}">
-  <div class="g2"><div><label>Kategória (válassz a listából, vagy írj be újat – az új kategória automatikusan létrejön)</label><input id="r-cat" list="cats" value="${esc(r.cat)}"><datalist id="cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div><div><label>Adag</label><input id="r-serv" value="${esc(r.serv)}"></div></div>
+  <label>Kategóriák (egy recept több kategóriában is szerepelhet; az első kipipált a főkategória)</label><div id="r-cats" class="row" style="gap:6px 18px">${S.receptKat.map((k, i) => `<label class="inl"><input type="checkbox" data-rcat="${i}" ${on.some(c => recKey(c) === recKey(k.name)) ? 'checked' : ''}> ${esc(k.name)}</label>`).join('') || '<span class="muted">Még nincs kategória – írj be egyet lent.</span>'}</div>
+  <div class="g2"><div><label>Új kategória (több is megadható, vesszővel elválasztva)</label><input id="r-newcat" maxlength="120" placeholder="pl. Gyerekeknek"></div><div><label>Adag</label><input id="r-serv" value="${esc(r.serv)}"></div></div>
   <label>Rövid leírás</label><input id="r-desc" value="${esc(r.desc)}"><div class="g2"><div><label>Előkészítés</label><input id="r-prep" value="${esc(r.prep)}"></div><div><label>Főzés / sütés</label><input id="r-cook" value="${esc(r.cook)}"></div></div>
   <label>Sütőbeállítás (ha van)</label><input id="r-oven" value="${esc(r.oven)}"><label>Hozzávalók (soronként egy)</label><textarea id="r-ing">${esc((r.ingredients || []).join('\n'))}</textarea>
   <label>Elkészítés (lépésenként egy sor)</label><textarea id="r-steps" style="min-height:160px">${esc((r.steps || []).join('\n'))}</textarea><label>Tipp, tárolás</label><input id="r-tip" value="${esc(r.tip)}"><label>Allergének</label><input id="r-all" value="${esc(r.allergens)}">
+  <label>Fényképek (lapozható galériaként jelennek meg a recept kártyáján, képaláírással)</label><input id="r-photo-file" type="file" accept="image/*" multiple>
+  <div id="r-photos">${recPhotosHtml()}</div><p class="muted">Legfeljebb 12 kép; a kép legfeljebb 1200 pixeles lesz. A sorrendet a ▲▼ gombokkal állíthatod, az első kép a kártya főképe. A képek a közzétételkor kerülnek fel.</p>
   <div class="row"><button class="primary" data-act="save-recept" data-id="${r.id}" data-new="${r.isNew ? 1 : ''}">Mentés (vázlat)</button><button data-act="back">Mégse</button></div></div>`;
 }
+document.addEventListener('input', e => { const t = e.target; if (RF && t.dataset && t.dataset.rpcap !== undefined && RF.photos[+t.dataset.rpcap]) RF.photos[+t.dataset.rpcap].cap = t.value; });
+document.addEventListener('change', async e => {   // új fényképek a recepthez
+  const t = e.target; if (!RF || t.id !== 'r-photo-file') return; const files = [...t.files]; t.value = '';
+  for (const f of files) {
+    if (RF.photos.length >= 12) { toast('Egy recepthez legfeljebb 12 fénykép tölthető fel.', true); break; }
+    try { const img = await loadImg(f), k = Math.min(1, 1200 / Math.max(img.width, img.height)), data = render2jpg(img, Math.round(img.width * k), Math.round(img.height * k)), pid = uid();
+      await idb.set('rec:' + RF.id + ':' + pid, data); RECPEND.set(pid, data); RF.photos.push({ id: pid, p: freePath('kepek/receptek/', nameBase(f.name), '.jpg', []), pend: true, cap: '' });
+    } catch (err) { toast('Nem sikerült feldolgozni: „' + f.name + '” – ' + (err.message || err), true); }
+  }
+  const box = $('#r-photos'); if (box) box.innerHTML = recPhotosHtml();
+});
 async function saveRecept(id, isNew) {
-  const r = { id, name: $('#r-name').value.trim(), cat: $('#r-cat').value.trim(), desc: $('#r-desc').value.trim(), serv: $('#r-serv').value.trim(), prep: $('#r-prep').value.trim(), cook: $('#r-cook').value.trim(), oven: $('#r-oven').value.trim(), ingredients: lines('#r-ing'), steps: lines('#r-steps'), tip: $('#r-tip').value.trim(), allergens: $('#r-all').value.trim() };
-  if (!r.name || !r.cat || !r.ingredients.length || !r.steps.length) return toast('A név, kategória, hozzávalók és az elkészítés kötelező.', true);
-  if (recKey(r.cat) === 'összes') return toast('Az „Összes” név foglalt: ez a fül automatikusan mindig az első.', true);
-  if (r.cat.length > 40) return toast('A kategória neve legfeljebb 40 karakter lehet.', true);
-  { const m = S.receptKat.find(k => recKey(k.name) === recKey(r.cat)); if (m) r.cat = m.name; }
-  if (isNew) S.receptek.push(r); else S.receptek[S.receptek.findIndex(x => x.id === id)] = r;
-  try { await saveRec(); toast('Mentve (vázlat).'); go('receptek'); } catch (e) { fail(e); }
+  const picked = [...document.querySelectorAll('[data-rcat]')].filter(c => c.checked).map(c => S.receptKat[+c.dataset.rcat].name), extra = [], bad = [];
+  $('#r-newcat').value.split(',').map(x => x.trim()).filter(Boolean).forEach(n => { if (n.length > 40 || recKey(n) === 'összes') bad.push(n); else extra.push(n); });
+  if (bad.length) return toast('Érvénytelen kategórianév (legfeljebb 40 karakter, és az „Összes” név foglalt): ' + bad.join(', '), true);
+  const cats = []; picked.concat(extra).forEach(n => { const m = S.receptKat.find(k => recKey(k.name) === recKey(n)); const nm = m ? m.name : n; if (!cats.some(c => recKey(c) === recKey(nm))) cats.push(nm); });
+  const r = { id, name: $('#r-name').value.trim(), cat: cats[0] || '', cats, desc: $('#r-desc').value.trim(), serv: $('#r-serv').value.trim(), prep: $('#r-prep').value.trim(), cook: $('#r-cook').value.trim(), oven: $('#r-oven').value.trim(), ingredients: lines('#r-ing'), steps: lines('#r-steps'), tip: $('#r-tip').value.trim(), allergens: $('#r-all').value.trim(),
+    photos: (RF ? RF.photos : []).map(p => ({ id: p.id, p: p.p, pend: !!p.pend, cap: String(p.cap || '').trim().slice(0, 200) })) };
+  if (!r.name || !r.cats.length || !r.ingredients.length || !r.steps.length) return toast('A név, legalább egy kategória, a hozzávalók és az elkészítés kötelező.', true);
+  try {
+    for (const p of ((RF && RF.removed) || [])) if (p.pend) { await idb.del('rec:' + id + ':' + p.id); RECPEND.delete(p.id); }
+    if (isNew) S.receptek.push(r); else S.receptek[S.receptek.findIndex(x => x.id === id)] = r;
+    RF = null; await saveRec(); toast('Mentve (vázlat).'); go('receptek');
+  } catch (e) { fail(e); }
 }
 
 /* --- blog --- */
@@ -1180,7 +1223,7 @@ async function showHist(s) {
 }
 async function applySection(k, o) {
   if (k === 'contact') S.contact = o; else if (k === 'impresszum' || k === 'adatkezeles') S[k] = o;
-  else if (k === 'receptek') { S.receptek = o.list || []; S.receptek.forEach(r => r.id = r.id || uid()); S.receptKat = Array.isArray(o.cats) ? o.cats : []; normRecKat(); }
+  else if (k === 'receptek') { S.receptek = o.list || []; S.receptek.forEach(r => r.id = r.id || uid()); S.receptKat = Array.isArray(o.cats) ? o.cats : []; normRecKat(); recPreload(); }
   else if (k === 'blog') { S.blog = o.list || []; for (const b of S.blog) { b.id = b.id || uid(); if (b.pending && !(await idb.get('blog:' + b.id))) { b.pending = false; b.image = ''; } } }
   else if (k === 'hirek') { S.hirek = o.list || []; for (const h of S.hirek) { h.id = h.id || uid(); const keep = []; for (const im of h.images || []) { if (im.pend && !(await idb.get('img:' + im.ref))) continue; keep.push(im); } h.images = keep; } }
   else if (k === 'szinezok') { S.szinezok = []; for (const c of o.list || []) { if (c.pend && !(await idb.get('col:' + c.id + ':f'))) continue; S.szinezok.push(c); } }
@@ -1263,6 +1306,15 @@ async function publish() {
       if (image) blogKeep.add(image); blogFinal.push({ title: b.title, date: b.date, body: b.body, image, imageAlt: b.imageAlt || '', imageSize: b.imageSize || 100 }); }
     blogKeep.forEach(p => keep.add(p));
     Object.keys(have).forEach(p => { if (p.startsWith('kepek/blog/') && !keep.has(p)) entries.push({ path: p, mode: '100644', type: 'blob', sha: null }); });
+    const recFinal = new Map();
+    for (const r of S.receptek) { const out = [];
+      for (const ph of (r.photos || [])) { const p = ph.p;
+        if (ph.pend) { say('Receptkép feltöltése…'); const d = await idb.get('rec:' + r.id + ':' + ph.id); if (!d) { warn('„' + r.name + '” recept: egy fénykép elveszett – töltsd fel újra'); continue; } add(p, await blob(b64(d))); }
+        else if (have[p]) keep.add(p);
+        else { warn('„' + r.name + '” recept: a(z) „' + p + '” kép nem található a tárházban'); continue; }
+        out.push({ src: p, cap: ph.cap || '' }); }
+      recFinal.set(r.id, out); }
+    Object.keys(have).forEach(p => { if (p.startsWith('kepek/receptek/') && !keep.has(p)) entries.push({ path: p, mode: '100644', type: 'blob', sha: null }); });
     const finalFiles = Object.assign({}, have); entries.forEach(e => { if (e.sha === null) delete finalFiles[e.path]; else if (e.sha) finalFiles[e.path] = e.sha; });
     const newsFinal = [];
     for (const h of S.hirek) { const imgs = [], refs = [], sz = [];
@@ -1302,7 +1354,7 @@ async function publish() {
       else if (have[path]) keep.add(path); else throw new Error('az egyedi ikon fájlja hiányzik a tárházból – töltsd fel újra, vagy állítsd vissza az eredetit');
     } } catch (e) { PUBSKIP.pwa.add(slot); warn('Alkalmazás-ikon (' + SLOT_NAMES[slot] + '): ' + e.message); } }
     Object.keys(have).forEach(p => { if (p.startsWith('ikon/') && !keep.has(p)) entries.push({ path: p, mode: '100644', type: 'blob', sha: null }); });
-    const pub = buildPublic(adFinal, blogFinal, newsFinal); pub.rev = Date.now();
+    const pub = buildPublic(adFinal, blogFinal, newsFinal, recFinal); pub.rev = Date.now();
     { const pw0 = (published && published.pwa) || {}, aSet = (S.pwa.android && !PUBSKIP.pwa.has('android')) ? 'android' : ((S.pwa.def && !PUBSKIP.pwa.has('def')) ? 'def' : null), aOld = pw0.android ? 'android' : (pw0.def ? 'def' : null);
       if (aSet !== aOld || (aSet && S.pwa.pend[aSet] && !PUBSKIP.pwa.has(aSet))) entries.push({ path: 'manifest.json', mode: '100644', type: 'blob', content: JSON.stringify(manifestFor(aSet, pub.rev), null, 2) + '\n' }); }
     const text = siteJs(pub); entries.push({ path: 'content/site.js', mode: '100644', type: 'blob', content: text });
@@ -1317,9 +1369,10 @@ async function publish() {
     for (const d of S.dokumentumtar) if (d.pend && !PUBSKIP.dok.has(d.id)) { await idb.del('doc:' + d.id); d.pend = false; }
     for (const g of ['jatekok', 'web']) for (const c of S.kartyak[g]) { if (c.iconPend && !PUBSKIP.kicon.has(c.id)) { await idb.del('kicon:' + c.id); delete c.iconPend; } if (c.filePend && !PUBSKIP.kfile.has(c.id)) { await idb.del('kfile:' + c.id); delete c.filePend; } }
     for (const h of S.hirek) for (const im of h.images) if (im.pend) { await idb.del('img:' + im.ref); im.pend = false; }
+    for (const r of S.receptek) for (const ph of (r.photos || [])) if (ph.pend && (recFinal.get(r.id) || []).some(x => x.src === ph.p)) { await idb.del('rec:' + r.id + ':' + ph.id); RECPEND.delete(ph.id); ph.pend = false; }
     S.blog.forEach((b, i) => { b.image = blogFinal[i].image; b.pending = false; }); repoCache = null;
     published = pub; meta.publishedRev = pub.rev; syncState = ''; meta.publishedHash = warns.length ? 'reszleges-' + Date.now() : draftHash();
-    await Promise.all([saveDoc('hirdetesek', { list: S.hirdetesek }), saveDoc('blog', { list: S.blog }), saveDoc('hirek', { list: S.hirek }), saveDoc('szinezok', { list: S.szinezok }), saveDoc('dokumentumtar', { list: S.dokumentumtar, v: 2 }), saveDoc('kartyak', S.kartyak), saveDoc('pwa', S.pwa), saveDoc('meta', meta)]);
+    await Promise.all([saveDoc('hirdetesek', { list: S.hirdetesek }), saveRec(), saveDoc('blog', { list: S.blog }), saveDoc('hirek', { list: S.hirek }), saveDoc('szinezok', { list: S.szinezok }), saveDoc('dokumentumtar', { list: S.dokumentumtar, v: 2 }), saveDoc('kartyak', S.kartyak), saveDoc('pwa', S.pwa), saveDoc('meta', meta)]);
     for (const b of S.blog) await idb.del('blog:' + b.id);
     Object.values(PUBSKIP).forEach(x => x.clear()); pubState();
     lastPubWarn = warns.length ? 'Közzétéve, de ' + warns.length + ' elem kimaradt: ' + warns.join(' · ') : '';
@@ -1404,21 +1457,28 @@ document.addEventListener('click', async e => {
     if (a === 'sync') return syncFromPublished(); if (a === 'publish') return publish(); if (a === 'download') return downloadFiles();
     if (a === 'save-contact') return saveContact();
     if (a === 'save-legal') return saveLegal(k); if (a === 'legal-today') { $('#l-date').value = huDate(); return; }
-    if (a === 'rk-add') { const n = recKatName($('#rk-new-name').value); if (n.err) return toast(n.err, true); S.receptKat.push({ id: uid(), name: n.name }); await saveRec(); toast('Kategória hozzáadva (vázlat).'); return go('receptek'); }
+    if (a === 'rk-add') { const n = recKatName($('#rk-new-name').value); if (n.err) return toast(n.err, true); S.receptKat.push({ id: uid(), name: n.name, ord: [] }); await saveRec(); toast('Kategória hozzáadva (vázlat).'); return go('receptek'); }
     if (a === 'rk-up' || a === 'rk-down') { move(S.receptKat, i, i + (a === 'rk-up' ? -1 : 1)); await saveRec(); return go('receptek'); }
     if (a === 'edit-rkat') return recKatForm(id);
-    if (a === 'save-rkat') { const k = S.receptKat.find(x => x.id === id); if (!k) return go('receptek'); const n = recKatName($('#rk-name').value, id); if (n.err) return toast(n.err, true);
-      const old = k.name; S.receptek.forEach(r => { if (r.cat === old) r.cat = n.name; }); k.name = n.name; await saveRec(); toast('Mentve (vázlat).'); return go('receptek'); }
-    if (a === 'rk-del') { const k = S.receptKat.find(x => x.id === id); if (!k) return; if (!S.receptek.some(r => r.cat === k.name)) { if (await confirmBox('Biztosan törlöd ezt az üres kategóriát: „' + k.name + '”?')) { S.receptKat = S.receptKat.filter(x => x.id !== id); await saveRec(); toast('Törölve (vázlat).'); go('receptek'); } return; } return recKatDelForm(id); }
-    if (a === 'rk-del-go') { const k = S.receptKat.find(x => x.id === id); if (!k) return go('receptek'); const mode = (document.querySelector('input[name="rk-mode"]:checked') || {}).value, mem = S.receptek.filter(r => r.cat === k.name);
-      if (mode === 'move') { const tg = S.receptKat.find(x => x.id === $('#rk-target').value); if (!tg || tg.id === id) return toast('Válaszd ki, melyik kategóriába kerüljenek a receptek.', true);
-        S.receptek = S.receptek.filter(r => r.cat !== k.name).concat(mem.map(r => ({ ...r, cat: tg.name }))); }
-      else if (mode === 'del') { if (!await confirmBox('Biztosan törlöd a „' + k.name + '” kategóriát és a benne lévő ' + mem.length + ' receptet? A törlés a közzétételkor lép életbe.')) return; S.receptek = S.receptek.filter(r => r.cat !== k.name); }
+    if (a === 'save-rkat') { const kk = S.receptKat.find(x => x.id === id); if (!kk) return go('receptek'); const n = recKatName($('#rk-name').value, id); if (n.err) return toast(n.err, true);
+      const old = kk.name; S.receptek.forEach(r => { if (hasCat(r, old)) { r.cats = recCatsOf(r).map(c => recKey(c) === recKey(old) ? n.name : c); r.cat = r.cats[0] || ''; } }); kk.name = n.name; await saveRec(); toast('Mentve (vázlat).'); return go('receptek'); }
+    if (a === 'rk-del') { const kk = S.receptKat.find(x => x.id === id); if (!kk) return; const mem = recKatOrder(kk);
+      if (!mem.some(r => recCatsOf(r).length === 1)) { if (await confirmBox(mem.length ? 'Biztosan törlöd a „' + kk.name + '” kategóriát? A benne lévő receptek más kategóriákban megmaradnak.' : 'Biztosan törlöd ezt az üres kategóriát: „' + kk.name + '”?')) { mem.forEach(r => dropCat(r, kk.name)); S.receptKat = S.receptKat.filter(x => x.id !== id); await saveRec(); toast('Törölve (vázlat).'); go('receptek'); } return; }
+      return recKatDelForm(id); }
+    if (a === 'rk-del-go') { const kk = S.receptKat.find(x => x.id === id); if (!kk) return go('receptek'); const mode = (document.querySelector('input[name="rk-mode"]:checked') || {}).value, mem = recKatOrder(kk), only = mem.filter(r => recCatsOf(r).length === 1), rest = mem.filter(r => !only.includes(r));
+      if (mode === 'move') { const tg = S.receptKat.find(x => x.id === ($('#rk-target') || {}).value); if (!tg || tg.id === id) return toast('Válaszd ki, melyik kategóriába kerüljenek a receptek.', true); only.forEach(r => { r.cats = [tg.name]; r.cat = tg.name; }); }
+      else if (mode === 'del') { if (!await confirmBox('Biztosan törlöd a „' + kk.name + '” kategóriát és a csak ide tartozó ' + only.length + ' receptet? A törlés a közzétételkor lép életbe.')) return;
+        for (const r of only) for (const p of (r.photos || [])) if (p.pend) { await idb.del('rec:' + r.id + ':' + p.id); RECPEND.delete(p.id); }
+        S.receptek = S.receptek.filter(r => !only.includes(r)); }
       else return toast('Válaszd ki, mi legyen a receptekkel.', true);
-      S.receptKat = S.receptKat.filter(x => x.id !== id); await saveRec(); toast('Kategória törölve (vázlat).'); return go('receptek'); }
-    if (a === 'rec-up' || a === 'rec-down') { recMoveInGroup(id, a === 'rec-up' ? -1 : 1); await saveRec(); return go('receptek'); }
+      rest.forEach(r => dropCat(r, kk.name)); S.receptKat = S.receptKat.filter(x => x.id !== id); await saveRec(); toast('Kategória törölve (vázlat).'); return go('receptek'); }
+    if (a === 'rec-up' || a === 'rec-down') { const kk = S.receptKat.find(x => x.id === k); if (!kk) return; const ids = recKatOrder(kk).map(r => r.id), p = ids.indexOf(id), q = p + (a === 'rec-up' ? -1 : 1);
+      if (p < 0 || q < 0 || q >= ids.length) return; [ids[p], ids[q]] = [ids[q], ids[p]]; kk.ord = ids; await saveRec(); return go('receptek'); }
+    if (a === 'rec-unlink') { const kk = S.receptKat.find(x => x.id === k), r = S.receptek.find(x => x.id === id); if (!kk || !r || recCatsOf(r).length < 2) return; dropCat(r, kk.name); await saveRec(); toast('Kivéve a kategóriából (vázlat).'); return go('receptek'); }
+    if (a === 'rp-up' || a === 'rp-down') { if (!RF) return; move(RF.photos, i, i + (a === 'rp-up' ? -1 : 1)); $('#r-photos').innerHTML = recPhotosHtml(); return; }
+    if (a === 'rp-rm') { if (!RF) return; const [p] = RF.photos.splice(i, 1); if (p) RF.removed.push(p); $('#r-photos').innerHTML = recPhotosHtml(); return; }
     if (a === 'new-recept') return receptForm(); if (a === 'edit-recept') return receptForm(id); if (a === 'save-recept') return saveRecept(id, !!t.dataset.new);
-    if (a === 'del-recept') { const r = S.receptek.find(x => x.id === id); if (await confirmBox('Biztosan törlöd ezt a receptet: „' + r.name + '”? A törlés a közzétételkor lép életbe.')) { S.receptek = S.receptek.filter(x => x.id !== id); await saveRec(); toast('Törölve (vázlat).'); go('receptek'); } return; }
+    if (a === 'del-recept') { const r = S.receptek.find(x => x.id === id); if (await confirmBox('Biztosan törlöd ezt a receptet: „' + r.name + '”? A törlés a közzétételkor lép életbe.')) { for (const p of (r.photos || [])) if (p.pend) { await idb.del('rec:' + r.id + ':' + p.id); RECPEND.delete(p.id); } S.receptek = S.receptek.filter(x => x.id !== id); await saveRec(); toast('Törölve (vázlat).'); go('receptek'); } return; }
     if (a === 'new-blog') return blogForm(); if (a === 'edit-blog') return blogForm(id); if (a === 'save-blog') return saveBlog(id, !!t.dataset.new);
     if (a === 'del-blog') { const b = S.blog.find(x => x.id === id); if (await confirmBox('Biztosan törlöd ezt a bejegyzést: „' + b.title + '”? A törlés a közzétételkor lép életbe.')) { S.blog = S.blog.filter(x => x.id !== id); await idb.del('blog:' + id); await saveDoc('blog', { list: S.blog }); toast('Törölve (vázlat).'); go('blog'); } return; }
     if (a === 'new-hirek') return newsForm(); if (a === 'edit-hirek') return newsForm(id); if (a === 'save-hirek') return saveNews(id, !!t.dataset.new);
@@ -1467,4 +1527,4 @@ function start() {
 start();
 import('./admin-extra.js').then(m => m.init({ TABS, V, S, go, saveDoc, gh, idb, toast, confirmBox, fail, siteBase, cfg, normHirlevel, nlHtml, nlText, nlCtx, readNl, NL_TPL, db: () => db, user: () => user, settings: () => settings })).catch(e => console.error('admin-extra', e));
 import('./admin-panels.js').then(m => m.init({ PP, S: () => S, esc, uid, move, okKHref, saveMenu, go, toast, fail, confirmBox, getTab: () => tab, user: () => user })).catch(e => console.error('admin-panels.js nem töltődött be', e));
-import('./admin-ux.js').then(m => m.init({ UX, TABS, V, go, toast, confirmBox, fail, siteBase, publish, sync: syncFromPublished, refresh: async () => { await loadAll(); await go(tab); }, buildPublic: () => buildPublic(), getDF: () => DF, getTab: () => tab, db: () => db, user: () => user })).catch(e => console.error('admin-ux.js nem töltődött be', e));
+import('./admin-ux.js').then(m => m.init({ UX, TABS, V, go, toast, confirmBox, fail, siteBase, publish, sync: syncFromPublished, refresh: async () => { await loadAll(); await go(tab); }, buildPublic: () => buildPublic(undefined, undefined, undefined, undefined, true), getDF: () => DF, getTab: () => tab, db: () => db, user: () => user })).catch(e => console.error('admin-ux.js nem töltődött be', e));
