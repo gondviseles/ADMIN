@@ -19,7 +19,7 @@ const GROUPS = [
   { id: 'tartalom', l: 'Tartalom', i: 'news', tabs: ['kapcsolat', 'rendkivuli', 'hirek', 'szovegek', 'velemenyek'] },
   { id: 'cikkek', l: 'Receptek és cikkek', i: 'chef', tabs: ['receptek', 'blog'] },
   { id: 'oldalak', l: 'Oldalak és játékok', i: 'cards', tabs: ['szinezok', 'kartyak', 'qrjatekok', 'dokumentumtar', 'menu'] },
-  { id: 'latogato', l: 'Látogatók elérése', i: 'mail', tabs: ['hirdetesek', 'hirlevel', 'ai'] },
+  { id: 'latogato', l: 'Látogatók elérése', i: 'mail', tabs: ['app', 'hirdetesek', 'hirlevel', 'ai'] },
   { id: 'jogi', l: 'Jogi tájékoztatók', i: 'shield', tabs: ['impresszum', 'adatkezeles'] },
   { id: 'rendszer', l: 'Rendszer', i: 'gear', tabs: ['statisztika', 'pwa', 'beallitasok', 'felhasznalok'] }
 ];
@@ -264,3 +264,19 @@ export async function init(ctx) {
   Object.assign(X.UX, { nav, page, gate, loaded: loadPerm });
   if (X.user()) { await loadPerm(); X.go(X.getTab()); }   // ha a belépés már megtörtént, mielőtt ez a modul betöltött
 }
+
+/* Weboldal / Applikáció csúszkás váltó */
+(() => {
+  const keep = ['attekintes', 'app', 'hirdetesek', 'pwa'].map(k => `[data-tab=${k}]`), st = document.createElement('style');
+  st.textContent = `#gy-mode{position:relative;display:grid;grid-template-columns:1fr 1fr;width:min(260px,60vw);margin:0 8px;padding:4px;backdrop-filter:blur(14px);box-shadow:inset 0 1px 2px #fff6,0 2px 8px #0002;border-radius:99px;background:#8883}
+#gy-mode button{position:relative;border:0;background:none;color:inherit;font:inherit;font-weight:700;padding:8px;cursor:pointer}
+#gy-mode i{position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:99px;background:#2e7d3255;transition:transform .3s}
+body.m-app #gy-mode i{transform:translateX(100%)}
+body:not(.m-app) #tabs [data-tab=app]{display:none}
+body.m-app #tabs [data-tab]:not(${keep.join(',')}),body.m-app #tabs .ng:not(:has(${keep.join(',')})){display:none}`;
+  document.head.append(st);
+  const tabs = document.getElementById('tabs'); if (!tabs) return;
+  const box = document.createElement('div'); box.id = 'gy-mode'; box.innerHTML = '<i></i><button type="button">Weboldal</button><button type="button">Applikáció</button>';
+  (document.querySelector('header .brand') || tabs).after(box);
+  box.querySelectorAll('button').forEach((b, i) => b.onclick = () => { document.body.classList.toggle('m-app', !!i); tabs.querySelector(`[data-tab=${i ? 'app' : 'attekintes'}]`)?.click(); });
+})();

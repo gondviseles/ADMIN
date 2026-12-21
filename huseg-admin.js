@@ -4,10 +4,10 @@ import {getFirestore,doc,getDoc,setDoc,getDocs,collection,onSnapshot,query,order
 import cfg from './firebase-config.js';
 const app=getApps()[0]||initializeApp(cfg),au=getAuth(app),db=getFirestore(app);
 const el=(t,p,x)=>{const e=document.createElement(t);if(x)e.textContent=x;p.append(e);return e};
-const btn=el('button',document.body,'★ Hűségtagok'),dlg=el('dialog',document.body);
-btn.style.cssText='position:fixed;right:14px;bottom:14px;z-index:999;padding:12px 16px;border:0;border-radius:99px;background:#2E7D32;color:#fff';dlg.style.cssText='width:min(560px,92vw);max-height:85vh';btn.hidden=true;
-onAuthStateChanged(au,u=>{btn.hidden=!u});
-btn.onclick=async()=>{dlg.textContent='';el('button',dlg,'Bezárás').onclick=()=>dlg.close();const s=el('input',dlg);s.placeholder='Keresés: név, e-mail vagy QR-kód';const list=el('div',dlg);dlg.open||dlg.showModal();
+const dlg=document.createElement('div'),btn={};dlg.className='hs';dlg.open=true;dlg.showModal=()=>{};
+const st=el('style',document.head,'.hs details{background:var(--card,#8881);border:1px solid #8883;border-radius:22px;padding:14px;margin:10px 0}.hs summary{font-weight:700;cursor:pointer}.hs input,.hs select{box-sizing:border-box;width:100%;margin:5px 0}.hs button{border-radius:99px;margin:4px}.hs video{width:100%;border-radius:18px}');
+new MutationObserver(()=>{const m=document.getElementById('huseg-mount');if(m&&!m.contains(dlg)){m.append(dlg);au.currentUser&&btn.onclick()}}).observe(document.body,{childList:true,subtree:true});
+btn.onclick=async()=>{dlg.textContent='';const s=el('input',dlg);s.placeholder='Keresés: név, e-mail vagy QR-kód';const list=el('div',dlg);dlg.open||dlg.showModal();
  let all;try{all=(await getDocs(collection(db,'members'))).docs}catch{list.textContent='Nincs jogosultság (csak tulajdonos; a szabályok frissítve?).';return}
  const box=el('details',dlg);dlg.insertBefore(box,s);el('summary',box,'Új kupon / promóciós kód / pontlink');
  const inp=(ph,type='text',v='')=>{const i=el('input',box);i.placeholder=i.title=ph;i.type=type;i.value=v;return i};
@@ -39,6 +39,17 @@ btn.onclick=async()=>{dlg.textContent='';el('button',dlg,'Bezárás').onclick=()
    el('button',r,'Jóváhagyás').onclick=async()=>{try{await runTransaction(db,async tx=>{if((await tx.get(d.ref)).data().status!=='pending')throw 0;const p=(await tx.get(m.ref)).data().points,n=t.data().points;tx.update(m.ref,{points:p+n});tx.set(doc(collection(m.ref,'log')),{delta:n,note:t.data().title,at:serverTimestamp()});tx.update(d.ref,{status:'done'})});btn.onclick()}catch{alert('Nem sikerült.')}};
    el('button',r,'Elutasítás').onclick=async()=>{await updateDoc(d.ref,{status:'rejected'});tload()}})};
  tload().catch(()=>tl.textContent='Nem tölthető be, frissítette a szabályokat?');
+ const sc=el('details',dlg);dlg.insertBefore(sc,dlg.firstChild);el('summary',sc,'Hűségkártya beolvasása');const sv=el('video',sc);sv.hidden=true;sv.playsInline=true;const res=el('div',sc);
+ const presets=(localStorage.getItem('gy_presets')||'10,20,50').split(',').map(Number).filter(Boolean);
+ const found=txt=>{res.textContent='';const m=all.find(d=>'GY:'+d.id===txt);if(!m)return el('p',res,'Ismeretlen kártya.');const x=m.data();el('h3',res,x.last+' '+x.first+' · '+x.points+' pont');
+  const amt=el('input',res);amt.type='number';amt.placeholder='Egyedi pont';presets.forEach(n=>el('button',res,'+'+n).onclick=()=>amt.value=n);const note=el('input',res);note.value='Vásárlás';
+  el('button',res,'Jóváírás').onclick=async ev=>{const n=Number(amt.value);if(!Number.isInteger(n)||n<1||!note.value.trim()||!confirm(x.last+' '+x.first+': +'+n+' pont. Jóváhagyja?'))return;ev.target.disabled=true;
+   try{await runTransaction(db,async tx=>{const p=(await tx.get(m.ref)).data().points;tx.update(m.ref,{points:p+n});tx.set(doc(collection(m.ref,'log')),{delta:n,note:note.value.trim(),at:serverTimestamp()})});res.textContent='Jóváírva: +'+n+' pont.'}catch{ev.target.disabled=false;alert('Nem sikerült.')}}};
+ el('button',sc,'Kamera indítása').onclick=async()=>{try{if(!window.jsQR)await new Promise((ok,no)=>{const j=el('script',document.head);j.onload=ok;j.onerror=no;j.src='qr-scan.min.js'});
+  const m=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}),cv=document.createElement('canvas'),cx=cv.getContext('2d');sv.srcObject=m;sv.hidden=false;await sv.play();
+  const stop=()=>{m.getTracks().forEach(t=>t.stop());sv.hidden=true};
+  const tick=()=>{if(!sv.isConnected||!sc.open)return stop();if(sv.videoWidth){cv.width=sv.videoWidth;cv.height=sv.videoHeight;cx.drawImage(sv,0,0);const r=jsQR(cx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);if(r){stop();return found(r.data)}}requestAnimationFrame(tick)};tick()}catch{alert('A kamera nem érhető el.')}};
+ el('button',sc,'Gyorsgombok átírása').onclick=()=>{const v=prompt('Pontértékek vesszővel',presets.join(','));if(v){localStorage.setItem('gy_presets',v);btn.onclick()}};
  const draw=()=>{list.textContent='';const q=s.value.trim().toLowerCase();all.filter(d=>{const x=d.data();return ('gy:'+d.id+' '+x.last+' '+x.first+' '+x.email).toLowerCase().includes(q)}).slice(0,30).forEach(d=>{const x=d.data(),row=el('p',list),t=el('span',row,`${x.last} ${x.first} · ${x.email} · ${x.points} pont `);
   el('button',row,'Adatok').onclick=async()=>{const last=prompt('Vezetéknév',x.last),first=last&&prompt('Keresztnév',x.first);if(!first)return;try{await updateDoc(d.ref,{last,first});btn.onclick()}catch{alert('Nem sikerült.')}};
   el('button',row,'± pont').onclick=async()=>{const n=Number(prompt('Pont (levonás: negatív szám)'));if(!Number.isInteger(n)||!n)return;const note=prompt('Megjegyzés (a tag is látja)');if(!note)return;
