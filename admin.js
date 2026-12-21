@@ -15,7 +15,7 @@ const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(3
 const today = () => new Date().toISOString().slice(0, 10);
 const huDate = () => { const d = new Date(); return d.getFullYear() + '. ' + ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'][d.getMonth()] + ' ' + d.getDate() + '.'; };
 const DAYS = ['Vasárnap', 'Hétfő', 'Kedd', 'Szerda', 'Csütörtök', 'Péntek', 'Szombat'];
-const PAGES = ['receptek.html', 'web-gyogyszeresz.html', 'tunetek-kereso.html', 'gyogyszer-labirintus.html', 'dokumentumtar.html', 'szinezok.html', 'blog-tortenelem.html', 'tortenelmunk-galeria.html', 'index.html#nyitvatartas', 'index.html#kapcsolat'];
+const PAGES = ['receptek.html', 'web-gyogyszeresz.html', 'tunetek-kereso.html', 'gyogyszer-labirintus.html', 'dokumentumtar.html', 'szinezok.html', 'jatekok.html', 'blog-tortenelem.html', 'tortenelmunk-galeria.html', 'index.html#nyitvatartas', 'index.html#kapcsolat'];
 
 /* ---------- kis segédek: értesítés, megerősítő panel, helyi (IndexedDB) képtár ---------- */
 let tt; function toast(m, err) { const t = $('#toast'); t.textContent = m; t.className = err ? 'err' : ''; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, err ? 7000 : 3000); }
@@ -104,7 +104,7 @@ function normAi(x) {
   const D = DEFAULT_AI, o = (x && typeof x === 'object') ? x : {};
   return { enabled: !!o.enabled, url: String(o.url || D.url).trim().slice(0, 300), welcome: String(o.welcome || '').slice(0, 300), extra: String(o.extra || '').slice(0, 1500), qa: String(o.qa || '').slice(0, 20000) };
 }
-const BTONES = ['zold', 'kek', 'sotetzold', 'vilagoskek', 'narancs', 'piros', 'grafit', 'kontur-zold', 'kontur-kek', 'feher'], PTONES = ['feher', 'zold', 'kek', 'szurke'], EXTRA_PANELS = ['szolgaltatasok', 'nyitvatartas', 'terkep-szekcio', 'kapcsolat'];
+const BTONES = ['zold', 'kek', 'sotetzold', 'vilagoskek', 'narancs', 'piros', 'grafit', 'kontur-zold', 'kontur-kek', 'feher'], PTONES = ['feher', 'zold', 'kek', 'szurke'], EXTRA_PANELS = ['szolgaltatasok', 'szolg-bal', 'szolg-jobb', 'nyitvatartas', 'terkep-szekcio', 'kapcsolat'];
 function normBlocks(a) {
   return (Array.isArray(a) ? a : []).slice(0, 60).filter(b => b && typeof b === 'object').map(b => {
     const t = ['h', 'p', 'li', 'btn'].includes(b.t) ? b.t : 'p', o = { t, x: String(b.x == null ? '' : b.x).slice(0, 600) };
@@ -962,7 +962,7 @@ V.ai = async () => {
 };
 /* --- Menü és főoldal: fejléc fülei (minden oldalra érvényes) + főoldali panelek sorrendje --- */
 const PANEL_NAMES = { szolgaltatasok: 'Szolgáltatások', nyitvatartas: 'Nyitvatartás', 'terkep-szekcio': 'Térkép', kapcsolat: 'Kapcsolat', 'gy-ad-szekcio': 'Hirdetési panel (sötétebb kártya; alapból rejtve)', hirlevel: 'Hírlevél-feliratkozás (csak bekapcsolt állapotban látszik)' };
-const NAV_HINT = { akciok: '#akciok-szekcio', szolgaltatasok: '#szolgaltatasok', hirek: '(a hírek ablakot nyitja)', jatekok: '#jatekok', webgyogyszeresz: 'web-gyogyszeresz.html', nyitvatartas: '#nyitvatartas', terkep: '#terkep-szekcio', kapcsolat: '#kapcsolat' };
+const NAV_HINT = { akciok: '#akciok-szekcio', szolgaltatasok: '#szolgaltatasok', hirek: '(a hírek ablakot nyitja)', jatekok: '/jatekok', webgyogyszeresz: 'web-gyogyszeresz.html', nyitvatartas: '#nyitvatartas', terkep: '#terkep-szekcio', kapcsolat: '#kapcsolat' };
 const saveMenu = () => saveDoc('menu', S.menu);
 function readMenu() {
   document.querySelectorAll('[data-mn]').forEach(el => { const n = S.menu.nav[+el.dataset.mn]; if (!n) return; const f = el.dataset.f; if (f === 'x') { if (el.checked) n.x = true; else delete n.x; } else n[f] = el.value.trim(); });
@@ -1357,6 +1357,21 @@ async function publish() {
     const pub = buildPublic(adFinal, blogFinal, newsFinal, recFinal); pub.rev = Date.now();
     { const pw0 = (published && published.pwa) || {}, aSet = (S.pwa.android && !PUBSKIP.pwa.has('android')) ? 'android' : ((S.pwa.def && !PUBSKIP.pwa.has('def')) ? 'def' : null), aOld = pw0.android ? 'android' : (pw0.def ? 'def' : null);
       if (aSet !== aOld || (aSet && S.pwa.pend[aSet] && !PUBSKIP.pwa.has(aSet))) entries.push({ path: 'manifest.json', mode: '100644', type: 'blob', content: JSON.stringify(manifestFor(aSet, pub.rev), null, 2) + '\n' }); }
+    /* recept-aloldalak: minden recepthez és recept-kategóriához külön oldal (receptek/<cím>.html), a tárházban lévő receptek.html sablonból */
+    try {
+      if (!window.GYRec) throw new Error('a receptek-core.js nem töltődött be');
+      say('Recept-aloldalak készítése…');
+      const shell = await gh('/contents/receptek.html?ref=' + encodeURIComponent(br), { raw: true });
+      const gen = window.GYRec.build(shell, { recipes: pub.receptek, kat: pub.receptekKat });
+      const u8 = txt => new TextEncoder().encode(txt);
+      const b64txt = txt => { const u = u8(txt); let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(bin); };
+      const gitSha = async txt => { const body = u8(txt), head = u8('blob ' + body.length + '\0'), all = new Uint8Array(head.length + body.length); all.set(head); all.set(body, head.length); return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', all))).map(x => x.toString(16).padStart(2, '0')).join(''); };
+      const todo = []; for (const [pth, html] of Object.entries(gen.files)) if (have[pth] !== await gitSha(html)) todo.push([pth, html]);
+      for (let i = 0; i < todo.length; i++) { say('Recept-aloldalak feltöltése (' + (i + 1) + '/' + todo.length + ')…'); entries.push({ path: todo[i][0], mode: '100644', type: 'blob', sha: await blob(b64txt(todo[i][1])) }); }
+      Object.keys(have).forEach(pth => { if (/^receptek\/[^/]+\.html$/.test(pth) && !(pth in gen.files)) entries.push({ path: pth, mode: '100644', type: 'blob', sha: null }); });   // törölt/átnevezett receptek oldala
+      const sm = await gh('/contents/sitemap.xml?ref=' + encodeURIComponent(br), { raw: true }).catch(() => ''), sm2 = sm ? window.GYRec.patchSitemap(sm, gen.urls) : '';
+      if (sm2 && sm2 !== sm) entries.push({ path: 'sitemap.xml', mode: '100644', type: 'blob', content: sm2 });
+    } catch (e) { warn('A recept-aloldalak nem frissültek: ' + e.message); }
     const text = siteJs(pub); entries.push({ path: 'content/site.js', mode: '100644', type: 'blob', content: text });
     say('Mentés a tárhelyre…');
     const nt = await gh('/git/trees', { method: 'POST', body: { base_tree: commit.tree.sha, tree: entries } });

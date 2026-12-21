@@ -9,7 +9,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const TONES = [['zold', 'Zöld (arculat, ajánlott)', '#2E7D32', '#fff'], ['kek', 'Kék (arculat, ajánlott)', '#2c4a66', '#fff'], ['sotetzold', 'Sötétzöld', '#1d5a34', '#fff'], ['vilagoskek', 'Világoskék', '#1565c0', '#fff'], ['narancs', 'Narancs', '#b45309', '#fff'], ['piros', 'Piros', '#c62828', '#fff'], ['grafit', 'Grafit', '#4a5b69', '#fff'], ['kontur-zold', 'Zöld körvonalas', '#fff', '#1d5a34', '#2E7D32'], ['kontur-kek', 'Kék körvonalas', '#fff', '#2c4a66', '#2c4a66'], ['feher', 'Fehér, zöld felirattal', '#fff', '#1d5a34', '#bfe3c2']];
 const PTONES = [['feher', 'Fehér'], ['zold', 'Halványzöld'], ['kek', 'Halványkék'], ['szurke', 'Világosszürke']];
 const BTYPE = { h: 'Cím', p: 'Szöveg', li: 'Pontsor', btn: 'Gomb' };
-const EXTRA = [['szolgaltatasok', 'Szolgáltatások'], ['nyitvatartas', 'Nyitvatartás'], ['terkep-szekcio', 'Térkép'], ['kapcsolat', 'Kapcsolat']];
+const EXTRA = [['szolgaltatasok', 'Szolgáltatások (a panel végén)'], ['szolg-bal', 'Szolgáltatások – bal doboz (gyógyszer, készítmény, segédeszköz)'], ['szolg-jobb', 'Szolgáltatások – jobb doboz (fizetési lehetőségek)'], ['nyitvatartas', 'Nyitvatartás'], ['terkep-szekcio', 'Térkép'], ['kapcsolat', 'Kapcsolat']];
 const MAX_PANELS = 12, MAX_BLOCKS = 60;
 
 let X, PE = null, iconTarget = null;
@@ -24,7 +24,7 @@ const cnt = a => (a && a.length) || 0;
 function cards() {
   const f = fo(), cust = f.custom || [];
   const own = cust.length ? cust.map(p => `<div class="item"><div class="t"><b>${esc(p.title || '(cím nélküli panel)')}</b><small>${cnt(p.blocks)} blokk · háttér: ${esc((PTONES.find(t => t[0] === p.tone) || PTONES[0])[1])}</small></div><button data-act="pp-edit" data-k="cp" data-id="${esc(p.id)}">${ico('pen', 15)} Szerkesztés</button><button class="danger" data-act="pp-del" data-id="${esc(p.id)}">Törlés</button></div>`).join('') : '<p class="muted">Még nincs saját panel.</p>';
-  const ext = EXTRA.map(([id, n]) => `<div class="item"><div class="t"><b>${esc(n)}</b><small>${cnt((f.extra || {})[id])} kiegészítő blokk a panel végén</small></div><button data-act="pp-edit" data-k="extra" data-id="${id}">${ico('pen', 15)} Kiegészítés szerkesztése</button></div>`).join('');
+  const ext = EXTRA.map(([id, n]) => `<div class="item"><div class="t"><b>${esc(n)}</b><small>${cnt((f.extra || {})[id])} kiegészítő blokk ${/^szolg-/.test(id) ? 'a doboz végén' : 'a panel végén'}</small></div><button data-act="pp-edit" data-k="extra" data-id="${id}">${ico('pen', 15)} Kiegészítés szerkesztése</button></div>`).join('');
   return `<div class="card"><h3 style="margin-top:0">Saját főoldali panelek</h3><p class="muted">Új panel a főoldalra: cím, háttérszín, és benne tetszőleges cím, szöveg, pontsor és gomb. A panel a fenti listában a sorrendbe és az elrejtésbe is bekerül. A módosítás a Közzététel után jelenik meg.</p>${own}<div class="row"><button class="primary" data-act="pp-new" ${cust.length >= MAX_PANELS ? 'disabled' : ''}>${ico('plus', 15)} Új panel</button></div></div>
   <div class="card"><h3 style="margin-top:0">Meglévő panelek kiegészítése</h3><p class="muted">A meglévő panelek tartalma (Szövegek fül) változatlan marad, de a panel aljára új szöveg, pontsor vagy gomb tehető.</p>${ext}</div>`;
 }
