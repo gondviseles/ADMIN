@@ -67,3 +67,15 @@ btn.onclick=async()=>{dlg.textContent='';const s=el('input',dlg);s.placeholder='
   el('button',row,'± pont').onclick=async()=>{const n=Number(prompt('Pont (levonás: negatív szám)'));if(!Number.isInteger(n)||!n)return;const note=prompt('Megjegyzés (a tag is látja)');if(!note)return;
    try{await runTransaction(db,async tx=>{const p=(await tx.get(d.ref)).data().points+n;if(p<0)throw 0;tx.update(d.ref,{points:p});tx.set(doc(collection(d.ref,'log')),{delta:n,note,at:serverTimestamp()})});btn.onclick()}catch{alert('Nem sikerült (a pont nem lehet negatív).')}}})};
  s.oninput=draw;draw()};
+
+/* jóváhagyásra váró kérések jelzése */
+(()=>{const app=getApps()[0]||initializeApp(cfg),au=getAuth(app),db=getFirestore(app);
+ const dot=(el,n)=>{if(!el)return;let b=el.querySelector('.gy-pend');if(!n){b&&b.remove();return}if(!b){b=document.createElement('i');b.className='gy-pend';b.style.cssText='background:#e53935;color:#fff;border-radius:99px;font:800 11px/18px system-ui;min-width:18px;height:18px;display:inline-block;text-align:center;margin-left:6px;font-style:normal';el.append(b)}b.textContent=n};
+ const check=async()=>{try{const s=await getDocs(query(collection(db,'requests'),where('status','==','pending')));const n=s.size;
+  dot(document.querySelector('#gy-mode button:last-of-type'),n);dot(document.querySelector('#tabs [data-tab=app]'),n);
+  let bar=document.getElementById('gy-pbar');const m=document.getElementById('huseg-mount');
+  if(!n){bar&&bar.remove();return}
+  if(!bar&&m){bar=document.createElement('div');bar.id='gy-pbar';bar.style.cssText='background:#fff3cd;color:#5c4400;border-radius:16px;padding:12px 14px;margin:0 0 10px;font-weight:700';m.parentNode.insertBefore(bar,m)}
+  if(bar)bar.textContent='⚠ '+n+' extra pontos kérés jóváhagyásra vár (Extra pontos feladatok és jóváhagyások).'}catch(e){}};
+ onAuthStateChanged(au,u=>{if(u){check();setInterval(check,60000)}});
+ new MutationObserver(()=>{if(document.getElementById('huseg-mount')&&!document.getElementById('gy-pbar'))check()}).observe(document.body,{childList:true,subtree:true})})();

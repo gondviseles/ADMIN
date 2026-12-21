@@ -1138,6 +1138,7 @@ V.app = async () => {
   const sel = (id, cur, opts) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   $('#main').innerHTML = `<h2>Alkalmazás beállításai</h2>
   <div class="card"><h3>Hűségpontok</h3><label><input type="checkbox" id="ap-h" ${A.husegRejtett ? 'checked' : ''}> Elrejtés („Hamarosan elérhető” üzenet)</label></div>
+  <div class="card"><h3>Értesítő e-mail</h3><p class="muted">Az Apps Script-es értesítő szkript webcíme (https://script.google.com/…). Jóváhagyásra váró kérésnél a szkript e-mailt küld.</p><input id="ap-nu" value="${esc(A.notifyUrl || '')}" placeholder="https://script.google.com/macros/s/…/exec"></div>
   <div class="card"><h3>Hűségprogram kezelése</h3><div id="huseg-mount"></div></div>
   <div class="card"><h3>Fiókok a főoldalon</h3><p class="muted">Soronként: Felirat | hivatkozás. Üresen nincs fiók.</p><textarea id="ap-f" rows="5">${esc(lines(A.fiokok, ['label', 'href']))}</textarea></div>
   <div class="card"><h3>Hirdetés-panel helye és mérete</h3>${sel('ap-s', h.slot || '', [['', 'Felül'], ['iframe-alatt', 'Az akciók alatt'], ['fiok-alatt', 'A fiókok alatt'], ['rejtett', 'Rejtett']])}
@@ -1146,7 +1147,7 @@ V.app = async () => {
   <div class="card"><h3>Rendszerüzenetek</h3><p class="muted">Soronként: Cím | szöveg | kezdőnap (ÉÉÉÉ-HH-NN) | zárónap | gombfelirat | hivatkozás</p><textarea id="ap-u" rows="5">${esc(lines(A.uzenetek, ['title', 'text', 'from', 'to', 'btnLabel', 'btnHref']))}</textarea></div>`;
   const parse = (id, k) => $(id).value.split('\n').filter(l => l.trim()).map(l => { const p = l.split('|').map(x => x.trim()); return Object.fromEntries(k.map((x, i) => [x, p[i] || ''])); });
   $('#main').querySelectorAll('[id^="ap-"]:is(textarea,select,input)').forEach(e => e.onchange = async () => {
-    S.app = { ...S.app, husegRejtett: $('#ap-h').checked, fiokok: parse('#ap-f', ['label', 'href']), uzenetek: parse('#ap-u', ['title', 'text', 'from', 'to', 'btnLabel', 'btnHref']).map(m => ({ id: 'm' + hash(m.title + m.text), ...m })),
+    S.app = { ...S.app, husegRejtett: $('#ap-h').checked, notifyUrl: $('#ap-nu').value.trim(), fiokok: parse('#ap-f', ['label', 'href']), uzenetek: parse('#ap-u', ['title', 'text', 'from', 'to', 'btnLabel', 'btnHref']).map(m => ({ id: 'm' + hash(m.title + m.text), ...m })),
       hirdetes: { slot: $('#ap-s').value, width: +$('#ap-w').value || 100, align: $('#ap-a').value } };
     await saveDoc('app', S.app); toast('Mentve (közzététel után él).');
   });
