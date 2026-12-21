@@ -111,6 +111,7 @@ function hdr() {
   sb.title = me.owner ? 'Vázlatok felülírása a közzétett oldal tartalmával' : 'A legfrissebb vázlatok és a közzétett állapot betöltése';
   const role = $('#ux-role');
   if (role) role.textContent = me.err ? 'A jogosultságok nem tölthetők be – csak megtekintés' : me.owner ? 'Tulajdonos: minden lap szerkeszthető és közzétehető' : 'Szerkesztő · szerkeszthető lap: ' + me.edit.size + ' · közzétehető lap: ' + me.pub.size;
+  window.gyLock?.(!me.err && !me.owner && ![...me.edit, ...me.pub].some(k => !['attekintes', 'app', 'hirdetesek', 'pwa'].includes(k)));
   const bp = $('#btn-perm'); if (bp) bp.hidden = !me.owner;
 }
 
@@ -278,5 +279,6 @@ body.m-app #tabs [data-tab]:not(${keep.join(',')}),body.m-app #tabs .ng:not(:has
   const tabs = document.getElementById('tabs'); if (!tabs) return;
   const box = document.createElement('div'); box.id = 'gy-mode'; box.innerHTML = '<i></i><button type="button">Weboldal</button><button type="button">Applikáció</button>';
   (document.querySelector('header .brand') || tabs).after(box);
+  window.gyLock = on => { const w = box.querySelector('button'); w.disabled = on; w.textContent = on ? '🔒 Weboldal' : 'Weboldal'; w.style.cssText = on ? 'opacity:.4;cursor:not-allowed' : ''; if (on && !document.body.classList.contains('m-app')) box.querySelectorAll('button')[1].click(); };
   box.querySelectorAll('button').forEach((b, i) => b.onclick = () => { document.body.classList.toggle('m-app', !!i); tabs.querySelector(`[data-tab=${i ? 'app' : 'attekintes'}]`)?.click(); });
 })();
