@@ -668,6 +668,11 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/used/$(code))));
         allow update: if isOwner() && resource.data.redeemed == false;
       }
+      match /notifs/{id} {
+        allow read, delete: if me() || isOwner();
+        allow create: if isOwner();
+        allow update: if me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      }
       match /log/{id} {
         allow read: if me() || isOwner();
         allow create: if isOwner() || (me() && fresh(id) && cp(id).type == 'points' && request.resource.data.delta == cp(id).value);

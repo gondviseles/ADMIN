@@ -1,6 +1,6 @@
 import {initializeApp,getApps} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword as reg,signInWithEmailAndPassword as login,signOut,sendPasswordResetEmail as reset} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,doc,getDoc,setDoc,getDocs,collection,onSnapshot,query,orderBy,where,updateDoc,deleteDoc,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getFirestore,doc,getDoc,setDoc,getDocs,collection,onSnapshot,query,orderBy,where,updateDoc,deleteDoc,writeBatch,increment,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import cfg from './firebase-config.js';
 const app=getApps()[0]||initializeApp(cfg),au=getAuth(app),db=getFirestore(app);
 const el=(t,p,x)=>{const e=document.createElement(t);if(x)e.textContent=x;p.append(e);return e};
@@ -13,11 +13,13 @@ btn.onclick=async()=>{dlg.textContent='';const s=el('input',dlg);s.placeholder='
  const inp=(ph,type='text',v='')=>{const i=el('input',box);i.placeholder=i.title=ph;i.type=type;i.value=v;return i};
  const ty=el('select',box);[['points','Pont jóváírás'],['discount','% kedvezmény']].forEach(([v,l])=>el('option',ty,l).value=v);
  const val=inp('Pont vagy %','number'),tg=inp('Megnevezés (pl. termék, kategória)'),fr=inp('Érvényes ettől','date'),to=inp('Érvényes eddig','date'),lb=el('label',box),one=el('input',lb);one.type='checkbox';lb.append(' Összesen csak egyszer (egyébként tagonként egyszer)');
+ const nl=el('label',box),nc=el('input',nl);nc.type='checkbox';nl.append(' Értesítés küldése az összes tagnak');const nt=el('textarea',box);nt.rows=3;nt.maxLength=300;let ed=false;nt.oninput=()=>ed=true;
+ const nd=()=>{if(!ed)nt.value='Új kupon: '+((ty.value==='discount'?val.value+'% kedvezmény: ':'')+tg.value.trim())+(to.value?' – érvényes '+to.value+'-ig':'')+'. Váltsa be a Hűségpontok oldalon!'};[ty,val,tg,to].forEach(e=>e.addEventListener('input',nd));nd();
  const base=inp('Weboldal címe','url',localStorage.getItem('gy_base')||'https://gyogyszertarorgovany.online'),out=el('div',box);
  el('button',box,'Létrehozás').onclick=async()=>{const n=Number(val.value);if(!Number.isInteger(n)||n<1||!tg.value.trim()||!fr.value||!to.value||(ty.value==='discount'&&n>100))return alert('Töltsön ki minden mezőt helyesen.');
   const code=[...crypto.getRandomValues(new Uint8Array(8))].map(b=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b%32]).join('');
   try{await setDoc(doc(db,'coupons',code),{type:ty.value,value:n,single:one.checked,title:(ty.value==='discount'?n+'% kedvezmény: ':'')+tg.value.trim(),from:new Date(fr.value+'T00:00'),to:new Date(to.value+'T23:59:59')})}catch{return alert('Nem sikerült, frissítette a szabályokat?')}
-  localStorage.setItem('gy_base',base.value);const url=base.value.replace(/\/$/,'')+'/husegpontok?k='+code;out.textContent='Kód: '+code+' · Link: '+url;
+  localStorage.setItem('gy_base',base.value);if(nc.checked&&nt.value.trim())try{await sendN(all.map(d=>d.id),nt.value.trim(),'/husegpontok?k='+code)}catch{alert('A kupon kész, de az értesítés nem ment el.')}const url=base.value.replace(/\/$/,'')+'/husegpontok?k='+code;out.textContent='Kód: '+code+' · Link: '+url;
   if(window.qrcode){const q=qrcode(0,'M');q.addData(url);q.make();el('img',out).src=q.createDataURL(5)}};
  const rd=el('details',dlg);dlg.insertBefore(rd,s);el('summary',rd,'Kupon érvényesítése');const rin=el('input',rd);rin.placeholder='Kupon QR tartalma';const vid=el('video',rd);vid.style.width='100%';vid.hidden=true;vid.playsInline=true;
  const redeem=async()=>{const[p,uid,code]=rin.value.trim().split(':');if(p!=='KP'||!code)return alert('Ez nem kuponkód.');
@@ -50,7 +52,17 @@ btn.onclick=async()=>{dlg.textContent='';const s=el('input',dlg);s.placeholder='
   const stop=()=>{m.getTracks().forEach(t=>t.stop());sv.hidden=true};
   const tick=()=>{if(!sv.isConnected||!sc.open)return stop();if(sv.videoWidth){cv.width=sv.videoWidth;cv.height=sv.videoHeight;cx.drawImage(sv,0,0);const r=jsQR(cx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);if(r){stop();return found(r.data)}}requestAnimationFrame(tick)};tick()}catch{alert('A kamera nem érhető el.')}};
  el('button',sc,'Gyorsgombok átírása').onclick=()=>{const v=prompt('Pontértékek vesszővel',presets.join(','));if(v){localStorage.setItem('gy_presets',v);btn.onclick()}};
- const draw=()=>{list.textContent='';const q=s.value.trim().toLowerCase();all.filter(d=>{const x=d.data();return ('gy:'+d.id+' '+x.last+' '+x.first+' '+x.email).toLowerCase().includes(q)}).slice(0,30).forEach(d=>{const x=d.data(),row=el('p',list),t=el('span',row,`${x.last} ${x.first} · ${x.email} · ${x.points} pont `);
+ const sel=new Set(),chk=(d,row)=>{const c=el('input',row);c.type='checkbox';c.style.width='auto';c.checked=sel.has(d.id);c.onchange=()=>{c.checked?sel.add(d.id):sel.delete(d.id);cn.textContent=sel.size+' kijelölve'};return c};
+ const bk=el('details',dlg);dlg.insertBefore(bk,s);el('summary',bk,'Csoportos művelet (kijelölt tagoknak)');const cn=el('p',bk,'0 kijelölve');
+ el('button',bk,'Mind kijelölése').onclick=()=>{all.forEach(d=>sel.add(d.id));cn.textContent=sel.size+' kijelölve';draw()};el('button',bk,'Kijelölés törlése').onclick=()=>{sel.clear();cn.textContent='0 kijelölve';draw()};
+ const chunks=a=>{const o=[];for(let i=0;i<a.length;i+=150)o.push(a.slice(i,i+150));return o};
+ const sendN=async(ids,text,link)=>{for(const g of chunks(ids)){const b=writeBatch(db);g.forEach(id=>b.set(doc(collection(db,'members',id,'notifs')),{text,link:link||'',read:false,at:serverTimestamp()}));await b.commit()}};window.__sendN=sendN;
+ const bp=el('input',bk);bp.type='number';bp.placeholder='Jóváírandó pont';const bn=el('input',bk);bn.placeholder='Megjegyzés (a tag is látja)';
+ el('button',bk,'Pont jóváírása a kijelölteknek').onclick=async()=>{const n=Number(bp.value);if(!sel.size||!Number.isInteger(n)||n<1||!bn.value.trim()||!confirm(sel.size+' tagnak +'+n+' pont. Jóváhagyja?'))return;
+  try{for(const g of chunks([...sel])){const b=writeBatch(db);g.forEach(id=>{b.update(doc(db,'members',id),{points:increment(n)});b.set(doc(collection(doc(db,'members',id),'log')),{delta:n,note:bn.value.trim(),at:serverTimestamp()})});await b.commit()}alert('Kész.');btn.onclick()}catch{alert('Nem sikerült.')}};
+ const bt=el('textarea',bk);bt.placeholder='Egyedi értesítés szövege';bt.maxLength=300;bt.rows=3;
+ el('button',bk,'Értesítés küldése a kijelölteknek').onclick=async()=>{if(!sel.size||!bt.value.trim()||!confirm(sel.size+' tagnak küldi?'))return;try{await sendN([...sel],bt.value.trim());alert('Elküldve.')}catch{alert('Nem sikerült.')}};
+ const draw=()=>{list.textContent='';const q=s.value.trim().toLowerCase();all.filter(d=>{const x=d.data();return ('gy:'+d.id+' '+x.last+' '+x.first+' '+x.email).toLowerCase().includes(q)}).slice(0,30).forEach(d=>{const x=d.data(),row=el('p',list),cb=chk(d,row),t=el('span',row,`${x.last} ${x.first} · ${x.email} · ${x.points} pont `);
   el('button',row,'Adatok').onclick=async()=>{const last=prompt('Vezetéknév',x.last),first=last&&prompt('Keresztnév',x.first);if(!first)return;try{await updateDoc(d.ref,{last,first});btn.onclick()}catch{alert('Nem sikerült.')}};
   el('button',row,'± pont').onclick=async()=>{const n=Number(prompt('Pont (levonás: negatív szám)'));if(!Number.isInteger(n)||!n)return;const note=prompt('Megjegyzés (a tag is látja)');if(!note)return;
    try{await runTransaction(db,async tx=>{const p=(await tx.get(d.ref)).data().points+n;if(p<0)throw 0;tx.update(d.ref,{points:p});tx.set(doc(collection(d.ref,'log')),{delta:n,note,at:serverTimestamp()})});btn.onclick()}catch{alert('Nem sikerült (a pont nem lehet negatív).')}}})};
