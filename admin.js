@@ -270,7 +270,8 @@ document.addEventListener('click', e => {
   const r = b.closest('.rte'), ed = $('.ed', r), ta = $('.src', r);
   if (b.hasAttribute('data-src')) { if (ta.hidden) { ta.value = ed.innerHTML; ta.hidden = false; ed.hidden = true; } else { ed.innerHTML = sanitize(ta.value); ta.hidden = true; ed.hidden = false; } return; }
   if (ta.hidden) { ed.focus(); let v = b.dataset.v || null;
-    if (b.dataset.cmd === 'createLink') { v = prompt('Hivatkozás címe (https://…, mailto:…, tel:…, vagy /oldal):', 'https://'); if (!v) return; }
+    if (b.dataset.cmd === 'createLink') { const s = getSelection(), rg = s.rangeCount && s.getRangeAt(0).cloneRange();
+      window.gyForm?.('Hivatkozás', [['u', 'Cím (https://…, mailto:…, tel:…, vagy /oldal)', 'https://']]).then(f => { if (!f?.u) return; ed.focus(); if (rg) { s.removeAllRanges(); s.addRange(rg); } document.execCommand('createLink', false, f.u); }); return; }
     if (b.dataset.cmd === 'formatBlock') v = '<' + v + '>';
     document.execCommand(b.dataset.cmd, false, v); }
 });
