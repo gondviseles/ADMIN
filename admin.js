@@ -679,6 +679,23 @@ service cloud.firestore {
       }
     }
 
+    // Hűségprogram: szabályzat és beváltható ajánlatok; az elfogadás nem módosítható.
+    match /legal/{id} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /rewards/{id} {
+      allow read: if request.auth != null;
+      allow write: if isOwner();
+    }
+    match /members/{uid}/consent/{v} {
+      allow read: if request.auth != null && (request.auth.uid == uid || isOwner());
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.v == v && request.resource.data.at == request.time
+        && v == (exists(/databases/$(database)/documents/legal/szabalyzat)
+          ? string(get(/databases/$(database)/documents/legal/szabalyzat).data.version) : '1');
+    }
+
     // Vázlatok, beállítások: csak az admin olvashatja és írhatja. A látogatók semmit nem érnek el.
     // A jogosultságokat tartalmazó „hozzaferesek” dokumentumot csak a tulajdonos írhatja.
     match /site/{docId} {
