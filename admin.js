@@ -639,6 +639,7 @@ service cloud.firestore {
     match /requests/{id} {
       allow read: if request.auth != null && (resource.data.uid == request.auth.uid || app('ajanlat'));
       allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
+        && !get(/databases/$(database)/documents/members/$(request.auth.uid)).data.get('suspended', false)
         && id == request.auth.uid + '_' + request.resource.data.task && request.resource.data.status == 'pending'
         && request.resource.data.value.size() <= 100
         && exists(/databases/$(database)/documents/tasks/$(request.resource.data.task));
@@ -656,20 +657,28 @@ service cloud.firestore {
       function fresh(c) { return !exists(/databases/$(database)/documents/members/$(uid)/claims/$(c))
         && existsAfter(/databases/$(database)/documents/members/$(uid)/claims/$(c)); }
       allow read: if me() || (app('penztar') || app('tagok') || app('ajanlat'));
+      allow delete: if isOwner();
       allow create: if me() && request.resource.data.points == 0
         && request.resource.data.keys().hasOnly(['last','first','email','points','created']);
       allow update: if (app('penztar') || app('tagok') || app('ajanlat')) || (me()
+        && !resource.data.get('suspended', false)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points','lastClaim'])
         && fresh(request.resource.data.lastClaim) && cp(request.resource.data.lastClaim).type == 'points'
         && request.resource.data.points == resource.data.points + cp(request.resource.data.lastClaim).value);
       match /claims/{code} {
         allow read: if me() || app('penztar');
-        allow create: if me() && request.time >= cp(code).from && request.time <= cp(code).to
+        allow delete: if isOwner();
+        allow create: if me() && !get(/databases/$(database)/documents/members/$(uid)).data.get('suspended', false) && request.time >= cp(code).from && request.time <= cp(code).to
           && request.resource.data.type == cp(code).type && request.resource.data.title == cp(code).title
           && request.resource.data.redeemed == false
           && (!cp(code).single || (!exists(/databases/$(database)/documents/used/$(code))
             && existsAfter(/databases/$(database)/documents/used/$(code))));
         allow update: if app('penztar') && resource.data.redeemed == false;
+      }
+      match /tokens/{id} {
+        allow read, delete: if me() || isOwner();
+        allow create, update: if me() && request.resource.data.keys().hasOnly(['token', 'at'])
+          && request.resource.data.token is string && request.resource.data.token.size() < 4096;
       }
       match /notifs/{id} {
         allow read, delete: if me() || (app('penztar') || app('tagok') || app('ajanlat'));
@@ -677,6 +686,7 @@ service cloud.firestore {
         allow update: if me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       }
       match /log/{id} {
+        allow delete: if isOwner();
         allow read: if me() || (app('penztar') || app('tagok') || app('ajanlat'));
         allow create: if (app('penztar') || app('tagok') || app('ajanlat')) || (me() && fresh(id) && cp(id).type == 'points' && request.resource.data.delta == cp(id).value);
       }
@@ -685,7 +695,7 @@ service cloud.firestore {
     // Hűségprogram: szabályzat és beváltható ajánlatok; az elfogadás nem módosítható.
     match /legal/{id} {
       allow read: if true;
-      allow write: if (id == 'pont' ? app('penztar') : app('aff'));
+      allow write: if (id == 'pont' ? app('penztar') : id == 'sablonok' ? (app('tagok') || app('ajanlat')) : app('aff'));
     }
     match /rewards/{id} {
       allow read: if request.auth != null;
@@ -693,6 +703,7 @@ service cloud.firestore {
     }
     match /members/{uid}/consent/{v} {
       allow read: if request.auth != null && (request.auth.uid == uid || isOwner());
+      allow delete: if isOwner();
       allow create: if request.auth != null && request.auth.uid == uid
         && request.resource.data.v == v && request.resource.data.at == request.time
         && v == (exists(/databases/$(database)/documents/legal/szabalyzat)

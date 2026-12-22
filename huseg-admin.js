@@ -1,4 +1,4 @@
-import {msg,yes,form} from './huseg-pos.js';
+import {msg,yes,form,notify,pickText,templates,send,MODES,PUSH_TEXT} from './huseg-pos.js';
 import {initializeApp,getApps} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword as reg,signInWithEmailAndPassword as login,signOut,sendPasswordResetEmail as reset} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {getFirestore,doc,getDoc,setDoc,getDocs,collection,onSnapshot,query,orderBy,where,updateDoc,deleteDoc,writeBatch,increment,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -31,7 +31,7 @@ btn.onclick=async()=>{dlg.style.minHeight=dlg.offsetHeight+'px';setTimeout(()=>d
   el('button',tl,'+ Új feladat').onclick=async()=>{const f=await form('Új feladat',[['title','Feladat neve'],['points','Pont','','number'],['link','Link (elhagyható)'],['linkText','Link neve'],['ask','Mit adjon meg a tag?']]);if(!f)return;const points=Number(f.points);if(!f.title||!Number.isInteger(points)||points<1)return msg('Név és pont szükséges.');
    await setDoc(doc(collection(db,'tasks')),{...f,points,order:Date.now()});tload()};
   el('h4',tl,'Jóváhagyásra vár');(await getDocs(query(collection(db,'requests'),where('status','==','pending')))).forEach(d=>{const x=d.data(),m=all.find(a=>a.id===x.uid),t=ts.find(a=>a.id===x.task);if(!m||!t)return;const r=el('p',tl,m.data().last+' '+m.data().first+' · '+t.data().title+' · '+x.value+' ');
-   el('button',r,'Jóváhagyás').onclick=async()=>{try{await runTransaction(db,async tx=>{if((await tx.get(d.ref)).data().status!=='pending')throw 0;const p=(await tx.get(m.ref)).data().points,n=t.data().points;tx.update(m.ref,{points:p+n});tx.set(doc(collection(m.ref,'log')),{delta:n,note:t.data().title,at:serverTimestamp()});tx.update(d.ref,{status:'done'})});btn.onclick()}catch{msg('Nem sikerült.')}};
+   el('button',r,'Jóváhagyás').onclick=async()=>{try{await runTransaction(db,async tx=>{if((await tx.get(d.ref)).data().status!=='pending')throw 0;const p=(await tx.get(m.ref)).data().points,n=t.data().points;tx.update(m.ref,{points:p+n});tx.set(doc(collection(m.ref,'log')),{delta:n,note:t.data().title,at:serverTimestamp()});tx.update(d.ref,{status:'done'})});btn.onclick();await notify(m.id,t.data().points)}catch{msg('Nem sikerült.')}};
    el('button',r,'Elutasítás').onclick=async()=>{await updateDoc(d.ref,{status:'rejected'});tload()}})};
  tload().catch(()=>tl.textContent='Nem tölthető be, frissítette a szabályokat?');
  const sz=el('details',dlg);dlg.insertBefore(sz,s);el('summary',sz,'Szabályzat (ÁFF)');const ta=el('textarea',sz);ta.rows=14;
@@ -53,16 +53,29 @@ btn.onclick=async()=>{dlg.style.minHeight=dlg.offsetHeight+'px';setTimeout(()=>d
  const bk=el('details',dlg);dlg.insertBefore(bk,s);el('summary',bk,'Csoportos művelet (kijelölt tagoknak)');const cn=el('p',bk,'0 kijelölve');
  el('button',bk,'Mind kijelölése').onclick=()=>{all.forEach(d=>sel.add(d.id));cn.textContent=sel.size+' kijelölve';draw()};el('button',bk,'Kijelölés törlése').onclick=()=>{sel.clear();cn.textContent='0 kijelölve';draw()};
  const chunks=a=>{const o=[];for(let i=0;i<a.length;i+=150)o.push(a.slice(i,i+150));return o};
+ el('button',bk,'Sablon választása').onclick=async()=>{const v=await pickText('Sablon a kijelölteknek','',false);if(v)bt.value=v.text};
+ const pd=el('details',dlg);el('summary',pd,'Üzenet küldése (appban / telefonos értesítés)');const sl=o=>{const e=el('select',pd);o.forEach(([v,l])=>el('option',e,l).value=v);return e};
+ const who=sl([['sel','A kijelölt tagoknak'],['all','Minden tagnak']]),how=sl(MODES),it=el('textarea',pd);it.placeholder='Szöveg az appban';
+ const ptl=el('input',pd);ptl.value='Gondviselés Gyógyszertár';ptl.maxLength=60;const pbd=el('input',pd);pbd.value=PUSH_TEXT;pbd.maxLength=150;el('small',pd,'A telefonos szövegbe ne írjon egészségügyi vagy vényadatot – a zárolt képernyőn is látszik.');
+ el('button',pd,'Küldés').onclick=async()=>{const all=who.value==='all',ids=all?(window.__all||[]):[...sel];if(!ids.length)return msg('Nincs kiválasztott tag.');if(!await yes((all?'Minden tagnak':ids.length+' tagnak')+' elküldi?'))return;
+  try{msg(await send({ids,all,mode:how.value,text:it.value.trim(),title:ptl.value.trim(),pushText:pbd.value.trim()}))}catch(e){msg('Nem sikerült: '+e.message)}};
+ const sb=el('details',dlg);el('summary',sb,'Üzenetsablonok');el('p',sb,'Soronként egy szöveg. A {pont} helyére a jóváírt pont kerül.');const st=el('textarea',sb);st.rows=6;templates().then(l=>st.value=l.join('\n'));
+ el('button',sb,'Sablonok mentése').onclick=async()=>{const list=st.value.split('\n').map(v=>v.trim()).filter(Boolean).slice(0,20);try{await setDoc(doc(db,'legal','sablonok'),{list});msg('Mentve.')}catch{msg('Nem sikerült.')}};
  const sendN=async(ids,text,link)=>{for(const g of chunks(ids)){const b=writeBatch(db);g.forEach(id=>b.set(doc(collection(db,'members',id,'notifs')),{text,link:link||'',read:false,at:serverTimestamp()}));await b.commit()}};window.__sendN=sendN;
  const bp=el('input',bk);bp.type='number';bp.placeholder='Jóváírandó pont';const bn=el('input',bk);bn.placeholder='Megjegyzés (a tag is látja)';
  el('button',bk,'Pont jóváírása a kijelölteknek').onclick=async()=>{const n=Number(bp.value);if(!sel.size||!Number.isInteger(n)||n<1||!bn.value.trim()||!await yes(sel.size+' tagnak +'+n+' pont. Jóváhagyja?'))return;
   try{for(const g of chunks([...sel])){const b=writeBatch(db);g.forEach(id=>{b.update(doc(db,'members',id),{points:increment(n)});b.set(doc(collection(doc(db,'members',id),'log')),{delta:n,note:bn.value.trim(),at:serverTimestamp()})});await b.commit()}msg('Kész.');btn.onclick()}catch{msg('Nem sikerült.')}};
  const bt=el('textarea',bk);bt.placeholder='Egyedi értesítés szövege';bt.maxLength=300;bt.rows=3;
  el('button',bk,'Értesítés küldése a kijelölteknek').onclick=async()=>{if(!sel.size||!bt.value.trim()||!await yes(sel.size+' tagnak küldi?'))return;try{await sendN([...sel],bt.value.trim());msg('Elküldve.')}catch{msg('Nem sikerült.')}};
- const draw=()=>{list.textContent='';const q=s.value.trim().toLowerCase();all.filter(d=>{const x=d.data();return ('gy:'+d.id+' '+x.last+' '+x.first+' '+x.email).toLowerCase().includes(q)}).slice(0,30).forEach(d=>{const x=d.data(),row=el('p',list),cb=chk(d,row),t=el('span',row,`${x.last} ${x.first} · ${x.email} · ${x.points} pont `);
-  el('button',row,'Adatok').onclick=async()=>{const f=await form('Tag adatai',[['last','Vezetéknév',x.last],['first','Keresztnév',x.first]]);if(!f?.last||!f.first)return;const{last,first}=f;try{await updateDoc(d.ref,{last,first});btn.onclick()}catch{msg('Nem sikerült.')}};
+ const draw=()=>{window.__all=all.map(d=>d.id);list.textContent='';const q=s.value.trim().toLowerCase();all.filter(d=>{const x=d.data();return ('gy:'+d.id+' '+x.last+' '+x.first+' '+x.email).toLowerCase().includes(q)}).slice(0,30).forEach(d=>{const x=d.data(),row=el('p',list),cb=chk(d,row),t=el('span',row,`${x.last} ${x.first} · ${x.email} · ${x.points} pont${x.suspended?' · ⛔ felfüggesztve':''} `);
+  el('button',row,'Adatok').onclick=async()=>{const f=await form('Tag adatai',[['last','Vezetéknév',x.last],['first','Keresztnév',x.first],['email','Kapcsolattartási e-mail',x.email,'email']]);if(!f?.last||!f.first)return;const{last,first,email}=f;if(!/^\S+@\S+\.\S+$/.test(email))return msg('Hibás e-mail-cím.');try{await updateDoc(d.ref,{last,first,email});btn.onclick()}catch{msg('Nem sikerült.')}};
+  el('button',row,x.suspended?'Visszaállítás':'Felfüggesztés').onclick=async()=>{if(!await yes(x.last+' '+x.first+(x.suspended?' fiókját visszaállítja?':' fiókját felfüggeszti? Az adatai megmaradnak.')))return;try{await updateDoc(d.ref,{suspended:!x.suspended});btn.onclick()}catch{msg('Nem sikerült.')}};
+  el('button',row,'Törlés').onclick=async()=>{if(!await yes(x.last+' '+x.first+' minden hűségadatát VÉGLEG törli?'))return;try{
+    for(const c of ['claims','log','notifs','consent','tokens'])for(const y of (await getDocs(collection(d.ref,c))).docs)await deleteDoc(y.ref);
+    for(const y of (await getDocs(query(collection(db,'requests'),where('uid','==',d.id)))).docs)await deleteDoc(y.ref);
+    await deleteDoc(d.ref);sel.delete(d.id);btn.onclick();msg('Törölve.')}catch{msg('Nem sikerült (törölni csak a tulajdonos tud).')}};
   el('button',row,'± pont').onclick=async()=>{const f=await form('Pont módosítása',[['n','Pont (levonás: negatív szám)','','number'],['note','Megjegyzés (a tag is látja)']]);if(!f)return;const n=Number(f.n),note=f.note;if(!Number.isInteger(n)||!n||!note)return msg('Pont és megjegyzés szükséges.');
-   try{await runTransaction(db,async tx=>{const p=(await tx.get(d.ref)).data().points+n;if(p<0)throw 0;tx.update(d.ref,{points:p});tx.set(doc(collection(d.ref,'log')),{delta:n,note,at:serverTimestamp()})});btn.onclick()}catch{msg('Nem sikerült (a pont nem lehet negatív).')}}})};
+   try{await runTransaction(db,async tx=>{const p=(await tx.get(d.ref)).data().points+n;if(p<0)throw 0;tx.update(d.ref,{points:p});tx.set(doc(collection(d.ref,'log')),{delta:n,note,at:serverTimestamp()})});btn.onclick();if(n>0)await notify(d.id,n)}catch{msg('Nem sikerült (a pont nem lehet negatív).')}}})};
  s.oninput=draw;draw()};
 
 /* jóváhagyásra váró kérések jelzése */

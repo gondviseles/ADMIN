@@ -1,7 +1,8 @@
 import {initializeApp,getApps} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,doc,getDoc,updateDoc,setDoc,getDocs,collection,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getFirestore,doc,getDoc,updateDoc,setDoc,getDocs,writeBatch,collection,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import cfg from './firebase-config.js';
+import push from './push-config.js';
 const db=getFirestore(getApps()[0]||initializeApp(cfg));
 const el=(t,p,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;p&&p.append(e);return e};
 const P={scan:'M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M7 8v8M11 8v8M14 8v8M17 8v8',users:'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M17 4a4 4 0 010 7M22 21c0-3-1-5-4-6',gift:'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7C5 7 7 1 12 7c5-6 7 0 0 0',doc:'M6 3h9l4 4v14H6zM9 11h7M9 15h7',home:'M3 11l9-8 9 8M5 10v11h14V10',cog:'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3'};
@@ -16,6 +17,21 @@ export const msg=t=>dialog(t);
 export const yes=t=>dialog(t,[],[['Mégse',null,1],['Igen',true]]);
 export const form=(t,f)=>dialog(t,f,[['Mégse',null,1],['Mentés',true]]);
 window.gyForm=form;
+export const DEF=['Jóváírtunk Önnek {pont} pontot. Köszönjük a vásárlást!','Feladatát jóváhagytuk: +{pont} pont.','Elég pontja gyűlt egy hűségajánlathoz, nézze meg az appban!'];
+export const templates=async()=>{try{const d=await getDoc(doc(db,'legal','sablonok'));if(d.exists())return d.data().list}catch{}return DEF};
+export const PUSH_TEXT='Új értesítése érkezett a hűségprogramból.';
+export const MODES=[['in','Csak az appban'],['push','Csak telefonos értesítés'],['both','Mindkettő']];
+/* mode: in | push | both. Az appon belüli szöveg SOHA nem kerül a telefonos értesítésbe. */
+export async function send({ids,all,mode,text,title,pushText}){const out=[];
+ if(mode!=='push'){if(!text)throw new Error('Írja be az appban megjelenő szöveget.');for(let i=0;i<ids.length;i+=400){const b=writeBatch(db);ids.slice(i,i+400).forEach(id=>b.set(doc(collection(db,'members',id,'notifs')),{text,link:'',read:false,at:serverTimestamp()}));await b.commit()}out.push('Appban elküldve: '+ids.length)}
+ if(mode!=='in'){if(!push.url)throw new Error('A push küldő címe nincs beállítva (push-config.js).');const idToken=await getAuth(getApps()[0]).currentUser.getIdToken(),list=all?['all']:ids;
+  for(let i=0;i<list.length;i+=200){const r=await(await fetch(push.url,{method:'POST',body:JSON.stringify({action:'send',idToken,uids:all?'all':list.slice(i,i+200),title,body:pushText||PUSH_TEXT})})).json();if(!r.ok)throw new Error(r.error);out.push(all?'Push elküldve a feliratkozott eszközöknek.':'Push: '+r.sent+' eszköz, hibás: '+r.failed+', törölt: '+r.pruned)}}
+ return out.join(' · ')}
+export async function pickText(title,pont='',withMode=true){const list=await templates();return new Promise(res=>{const d=el('dialog',document.body,'','gyd');el('h3',d,title);const s=el('select',d),t=el('textarea',d);s.style.cssText=t.style.cssText='width:100%;box-sizing:border-box;margin:5px 0;padding:10px;border-radius:12px;font:inherit';t.rows=4;t.maxLength=300;
+ el('option',s,'Sablon választása…').value='';list.forEach(x=>el('option',s,x.slice(0,60)).value=x);const put=v=>t.value=v.replaceAll('{pont}',pont);s.onchange=()=>put(s.value);if(pont!==''&&list[0])put(list[0]);
+ const mo=el('select',d);mo.style.cssText=s.style.cssText;MODES.forEach(([v,l])=>el('option',mo,l).value=v);mo.hidden=!withMode;
+ const row=el('div',d);let out=null;el('button',row,'Nem küldök','g').onclick=()=>d.close();el('button',row,'Küldés').onclick=()=>{out=t.value.trim()?{text:t.value.trim(),mode:mo.value}:null;d.close()};d.onclose=()=>{d.remove();res(out)};d.showModal()})}
+export async function notify(uid,pont){const v=await pickText('Értesítés a tagnak',pont);if(!v)return;try{await msg(await send({ids:[uid],...v}))}catch(e){await msg('Nem sikerült: '+e.message)}}
 let set={per:100,cur:'HUF',rate:400};
 const per=()=>set.cur==='EUR'?set.per/set.rate:set.per;
 const pos=el('div',null,'','gyp');
@@ -36,9 +52,9 @@ async function member(id){const ref=doc(db,'members',id),m=await getDoc(ref);if(
  const a=el('input',el('label',s,'Vásárolt összeg ('+(set.cur==='EUR'?'€':'Ft')+')'));a.type='number';a.step='any';a.min=0;const n=el('input',el('label',s,'Jóváírandó pont (módosítható)'));n.type='number';
  a.oninput=()=>n.value=Math.floor(+a.value/per()+1e-9)||'';
  const add=el('button',s,'Pont jóváírása');add.onclick=async()=>{const v=+n.value;if(!Number.isInteger(v)||v<1)return msg('Írjon be összeget vagy pontot.');add.disabled=true;
-  try{await move(ref,v,a.value?'Vásárlás: '+a.value+(set.cur==='EUR'?' €':' Ft'):'Vásárlás');await member(id);msg('Jóváírva: +'+v+' pont.')}catch{msg('Nem sikerült.');add.disabled=false}};
- el('h4',s,'Beváltható ajánlatok');if(!offers.length)el('p',s,'Nincs felvett ajánlat.');
- offers.forEach(o=>{const b=el('button',el('p',s,o.title+' · '+o.points+' pont '),'Beváltás');b.disabled=x.points<o.points;
+  try{await move(ref,v,a.value?'Vásárlás: '+a.value+(set.cur==='EUR'?' €':' Ft'):'Vásárlás');await member(id);await notify(id,v)}catch{msg('Nem sikerült.');add.disabled=false}};
+ if(x.suspended){el('p',s,'⛔ Felfüggesztett tag: pont nem írható jóvá és nem váltható be.');add.disabled=true}el('h4',s,'Beváltható ajánlatok');if(!offers.length)el('p',s,'Nincs felvett ajánlat.');
+ offers.forEach(o=>{const b=el('button',el('p',s,o.title+' · '+o.points+' pont '),'Beváltás');b.disabled=x.suspended||x.points<o.points;
   b.onclick=async()=>{if(!await yes(o.title+': levonunk '+o.points+' pontot?'))return;b.disabled=true;try{await move(ref,-o.points,'Beváltás: '+o.title);await member(id);msg('Beváltva.')}catch(e){msg(e.message||'Nem sikerült.')}}});return true}
 async function coupon(uid,code){const cl=doc(db,'members',uid,'claims',code),x=(await getDoc(cl)).data(),c=(await getDoc(doc(db,'coupons',code))).data();if(!x||!c)return false;
  if(x.redeemed)await msg('Ezt a kupont MÁR BEVÁLTOTTÁK.');else if(Date.now()>c.to.toMillis())await msg('Lejárt kupon.');
