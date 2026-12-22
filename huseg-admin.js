@@ -8,7 +8,7 @@ const el=(t,p,x)=>{const e=document.createElement(t);if(x)e.textContent=x;p.appe
 const dlg=document.createElement('div'),btn={};dlg.className='hs';dlg.open=true;dlg.showModal=()=>{};
 const st=el('style',document.head,'.hs details{background:var(--card,#8881);border:1px solid #8883;border-radius:22px;padding:14px;margin:10px 0}.hs summary{font-weight:700;cursor:pointer}.hs input,.hs select{box-sizing:border-box;width:100%;margin:5px 0}.hs button{border-radius:99px;margin:4px}.hs video{width:100%;border-radius:18px}');
 new MutationObserver(()=>{const m=document.getElementById('huseg-mount');if(m&&!m.contains(dlg)){m.append(dlg);au.currentUser&&btn.onclick()}}).observe(document.body,{childList:true,subtree:true});
-btn.onclick=async()=>{dlg.textContent='';const s=el('input',dlg);s.placeholder='Keresés: név, e-mail vagy QR-kód';const list=el('div',dlg);dlg.open||dlg.showModal();
+btn.onclick=async()=>{dlg.style.minHeight=dlg.offsetHeight+'px';setTimeout(()=>dlg.style.minHeight='',2500);dlg.textContent='';const s=el('input',dlg);s.placeholder='Keresés: név, e-mail vagy QR-kód';const list=el('div',dlg);dlg.open||dlg.showModal();
  let all;try{all=(await getDocs(collection(db,'members'))).docs}catch{all=[]}
  const box=el('details',dlg);dlg.insertBefore(box,s);el('summary',box,'Új kupon / promóciós kód / pontlink');
  const inp=(ph,type='text',v='')=>{const i=el('input',box);i.placeholder=i.title=ph;i.type=type;i.value=v;return i};

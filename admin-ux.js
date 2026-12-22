@@ -270,7 +270,7 @@ export async function init(ctx) {
 /* Weboldal / Applikáció csúszkás váltó */
 (() => {
   const keep = ['attekintes', 'app', 'hirdetesek', 'pwa'].map(k => `[data-tab=${k}]`), st = document.createElement('style');
-  st.textContent = `#gy-mode{position:relative;display:grid;grid-template-columns:1fr 1fr;width:min(260px,60vw);margin:0 8px;padding:4px;backdrop-filter:blur(14px);box-shadow:inset 0 1px 2px #fff6,0 2px 8px #0002;border-radius:99px;background:#8883}
+  st.textContent = `#gy-mode{position:relative;display:grid;grid-template-columns:1fr 1fr;width:150px;flex:0 0 auto;margin:0 8px;padding:4px;backdrop-filter:blur(14px);box-shadow:inset 0 1px 2px #fff6,0 2px 8px #0002;border-radius:99px;background:#8883}
 #gy-mode button{position:relative;border:0;background:none;color:inherit;font:inherit;font-weight:700;padding:8px;cursor:pointer}
 #gy-mode i{position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:99px;background:#2e7d3255;transition:transform .3s}
 body.m-app #gy-mode i{transform:translateX(100%)}
@@ -278,7 +278,11 @@ body:not(.m-app) #tabs [data-tab=app]{display:none}
 body.m-app #tabs [data-tab]:not(${keep.join(',')}),body.m-app #tabs .ng:not(:has(${keep.join(',')})){display:none}`;
   document.head.append(st);
   const tabs = document.getElementById('tabs'); if (!tabs) return;
-  const box = document.createElement('div'); box.id = 'gy-mode'; box.innerHTML = '<i></i><button type="button">Weboldal</button><button type="button">Applikáció</button>';
+  const box = document.createElement('div'); box.id = 'gy-mode'; box.innerHTML = '<i></i><button type="button">Web</button><button type="button">App</button>';
   (document.querySelector('header .brand') || tabs).after(box);
-  box.querySelectorAll('button').forEach((b, i) => b.onclick = () => { document.body.classList.toggle('m-app', !!i); tabs.querySelector(`[data-tab=${i ? 'app' : 'attekintes'}]`)?.click(); });
+  const re = /app\/(index\.html)?$/, isApp = re.test(location.pathname), root = location.pathname.replace(re, '').replace(/index\.html$/, '');
+  box.querySelectorAll('button').forEach((b, i) => b.onclick = () => { if (!!i !== isApp) location.assign(root + (i ? 'app/' : '') + location.search); });
+  if (isApp) { document.body.classList.add('m-app'); const main = document.getElementById('main');
+    const mo = new MutationObserver(() => { const t = tabs.querySelector('[data-tab=app]'); if (t && main.firstElementChild) { mo.disconnect(); setTimeout(() => tabs.querySelector('[data-tab=app]')?.click(), 0); } });
+    mo.observe(main, { childList: true }); }
 })();

@@ -86,3 +86,22 @@ body.ux-noscroll{overflow:hidden}
 .ppi-grid{overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;padding:2px}
 .ppi-grid button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px;border:1px solid #dde5df;background:#fafcfb;color:#1b2b22;border-radius:10px;cursor:pointer;width:auto}
 .ppi-grid button:hover,.ppi-grid button:focus-visible{border-color:#2e7d32;background:#e8f5e9}.ppi-grid small{font-size:.7rem;color:#68786d;text-align:center;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+
+/* 2026-12-22: mobilnézet */
+@media (max-width:760px){
+header{gap:6px!important;padding:6px 8px!important;padding-top:calc(6px + env(safe-area-inset-top,0px))!important}
+header .brand-t,header .grow~#pubstate,#who{display:none}
+#pubstate{min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.7rem}
+header .grow{flex:1 1 0;min-width:0}
+header .hbtn{padding:8px!important;min-width:38px;justify-content:center}
+#gy-mode{width:104px!important;margin:0!important;padding:3px!important}#gy-mode button{padding:7px 0!important;font-size:.85rem}
+#main{padding:10px!important;min-width:0}
+#main .card{padding:12px!important}
+#main .g2{grid-template-columns:1fr!important}
+#main .row{flex-wrap:wrap}
+#main img,#main video,#main iframe{max-width:100%}
+#main table{display:block;overflow-x:auto}
+input,select,textarea{font-size:16px!important;max-width:100%}
+#main button{min-height:40px}
+}
+@media (max-width:380px){#pubstate{display:none}}
