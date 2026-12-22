@@ -90,7 +90,9 @@ el('button',adm,'Bekapcsolás').onclick=async()=>{if(!window.Notification||!('Pu
  try{const base=getApps()[0].options,app=getApps().find(a=>a.name==='push')||initializeApp({...base,messagingSenderId:base.appId.split(':')[1]},'push');
   await navigator.serviceWorker.register('sw.js');const token=await fm.getToken(fm.getMessaging(app),{vapidKey:push.vapidKey,serviceWorkerRegistration:await navigator.serviceWorker.ready});
   const id=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)))].map(b=>b.toString(16).padStart(2,'0')).join('');
-  await setDoc(doc(db,'adminTokens',id),{token,email:getAuth(getApps()[0]).currentUser.email,at:serverTimestamp()});localStorage.setItem('gy_admin_token',id);msg('Bekapcsolva ezen az eszközön.')}catch(e){msg('Nem sikerült: '+e.message)}};
+  await setDoc(doc(db,'adminTokens',id),{token,email:getAuth(getApps()[0]).currentUser.email,at:serverTimestamp()});localStorage.setItem('gy_admin_token',id);localStorage.setItem('gy_admin_fcm',token);msg('Bekapcsolva ezen az eszközön.')}catch(e){msg('Nem sikerült: '+e.message)}};
+el('button',adm,'Próba értesítés','g').onclick=async()=>{const id=localStorage.getItem('gy_admin_token');try{const token=localStorage.getItem('gy_admin_fcm');if(!id||!token)return msg('Előbb nyomja meg a Bekapcsolás gombot ezen az eszközön.');
+  const r=await(await fetch(push.url,{method:'POST',body:JSON.stringify({action:'testpush',token,idToken:await getAuth(getApps()[0]).currentUser.getIdToken()})})).json();msg(r.ok?'Elküldve. Pár másodpercen belül meg kell érkeznie.':'Hiba: '+r.error)}catch(e){msg('Nem sikerült: '+e.message)}};
 el('button',adm,'Kikapcsolás','g').onclick=async()=>{const id=localStorage.getItem('gy_admin_token');try{if(id)await deleteDoc(doc(db,'adminTokens',id));localStorage.removeItem('gy_admin_token');msg('Kikapcsolva.')}catch{msg('Nem sikerült.')}};
 let tab='penztar',nav,me={owner:false,appr:[]};
 TABS.push(['jog','Jogosultság','users','#b3261e']);
