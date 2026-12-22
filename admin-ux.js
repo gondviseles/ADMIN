@@ -79,6 +79,8 @@ async function savePerm() {
     users[e] = { name: String(u.name || '').slice(0, 60), edit: [...(u.edit || [])], pub: [...(u.pub || [])], docs: [...docs] };
   }
   const owners = [...new Set([...((P && P.owners) || []).map(lc), me.email].filter(Boolean))];
+  const cur = (await getDoc(doc(X.db(), 'site', PERM_DOC))).data();
+  for (const e in users) users[e].appr = cur?.users?.[e]?.appr || [];   // alkalmazás-alfülek jogai (huseg-pos.js)
   await setDoc(doc(X.db(), 'site', PERM_DOC), { v: 1, owners, users, updatedAt: Timestamp.now(), by: me.email });
   P = { v: 1, owners, users };
 }

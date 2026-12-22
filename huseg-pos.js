@@ -1,5 +1,6 @@
 import {initializeApp,getApps} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import {getFirestore,doc,getDoc,setDoc,getDocs,collection,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import {getFirestore,doc,getDoc,updateDoc,setDoc,getDocs,collection,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import cfg from './firebase-config.js';
 const db=getFirestore(getApps()[0]||initializeApp(cfg));
 const el=(t,p,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;p&&p.append(e);return e};
@@ -42,7 +43,7 @@ async function member(id){const ref=doc(db,'members',id),m=await getDoc(ref);if(
 async function coupon(uid,code){const cl=doc(db,'members',uid,'claims',code),x=(await getDoc(cl)).data(),c=(await getDoc(doc(db,'coupons',code))).data();if(!x||!c)return false;
  if(x.redeemed)await msg('Ezt a kupont MÁR BEVÁLTOTTÁK.');else if(Date.now()>c.to.toMillis())await msg('Lejárt kupon.');
  else if(await yes('Érvényesíti? '+x.title))await runTransaction(db,async t=>{if((await t.get(cl)).data().redeemed)throw new Error('Már beváltották.');t.update(cl,{redeemed:true,redeemedAt:serverTimestamp()})}).then(()=>msg('Érvényesítve.'));return true}
-async function handle(list){go('penztar');try{for(const c of list){const[t,u,k]=c.trim().split(':');if(t==='GY'&&u&&await member(u))return;if(t==='KP'&&k&&await coupon(u,k))return}}catch(e){return msg('Hiba: '+(e.message||e))}
+async function handle(list){if(!can('penztar'))return;go('penztar');try{for(const c of list){const[t,u,k]=c.trim().split(':');if(t==='GY'&&u&&await member(u))return;if(t==='KP'&&k&&await coupon(u,k))return}}catch(e){return msg('Hiba: '+(e.message||e))}
  const r=await dialog('Ismeretlen kód',[],[['Bezárás',null,1],['Keresés a tagok között','find',1],['Kamera','cam']]);if(r==='cam')cam.onclick();if(r==='find')go('tagok')}
 let stopCam;
 cam.onclick=async()=>{if(stopCam)return stopCam();try{if(!window.jsQR)await new Promise((ok,no)=>{const j=el('script',document.head);j.onload=ok;j.onerror=no;j.src='qr-scan.min.js'});
@@ -59,14 +60,22 @@ document.addEventListener('keydown',e=>{if(!document.getElementById('huseg-mount
  const k=e.code.match(/^(?:Key|Digit|Numpad)(\w)$/);us+=e.code==='Semicolon'?':':k?(e.shiftKey?k[1].toUpperCase():k[1].toLowerCase()):'';if(e.key.length===1)typed+=e.key;
  clearTimeout(timer);timer=setTimeout(flush,200)},true);
 const TABS=[['penztar','Pénztár','scan','#1b6b2a'],['tagok','Tagok','users','#1565c0'],['ajanlat','Ajánlatok','gift','#c25e00'],['aff','Szabályzat','doc','#6a3fb5'],['fooldal','Főoldal','home','#00796b'],['rendszer','Beállítások','cog','#546e7a']];
-let tab='penztar',nav;
+let tab='penztar',nav,me={owner:false,appr:[]};
+TABS.push(['jog','Jogosultság','users','#b3261e']);
+const can=k=>me.owner||me.appr.includes(k);
+const jog=el('div',null,'','gyp'),ref=()=>doc(db,'site','hozzaferesek');
+async function drawJog(){jog.textContent='';const u=(await getDoc(ref())).data()?.users||{};if(!Object.keys(u).length)el('p',jog,'Még nincs szerkesztő. A „Felhasználók és jogosultságok” oldalon vehet fel.');
+ Object.entries(u).forEach(([mail,x])=>{const s=el('section',jog);el('h3',s,(x.name||mail));el('small',s,mail);const boxes=TABS.filter(t=>t[0]!=='jog').map(([k,l])=>{const lb=el('label',s),c=el('input',lb);c.type='checkbox';c.style.cssText='display:inline;width:auto;margin-right:8px';c.checked=(x.appr||[]).includes(k);lb.append(l);return[k,c]});
+  el('button',s,'Mentés').onclick=async()=>{try{const users=(await getDoc(ref())).data().users;users[mail].appr=boxes.filter(b=>b[1].checked).map(b=>b[0]);await updateDoc(ref(),{users});msg('Mentve.')}catch{msg('Nem sikerült menteni.')}}})}
+onAuthStateChanged(getAuth(getApps()[0]),async u=>{if(!u)return;try{const d=(await getDoc(ref())).data(),mail=u.email.toLowerCase();me={owner:!d||(d.owners||[]).map(o=>o.toLowerCase()).includes(mail),appr:d?.users?.[mail]?.appr||[]};apply()}catch{}});
 function go(t){tab=t;apply()}
 const inner=s=>/Szabályzat/.test(s)?'aff':/ajánlat|kupon|Extra/i.test(s)?'ajanlat':'tagok';
 function apply(){const mount=document.getElementById('huseg-mount');if(!mount)return;const card=mount.closest('.card'),main=card.parentNode;
- if(!nav||!nav.isConnected){nav=el('div',null,'','gyt');TABS.forEach(([k,l,i,c])=>{const b=el('button',nav);b.type='button';b.dataset.k=k;b.style.setProperty('--c',c);b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${P[i]}"/></svg>`;el('span',b,l);b.onclick=()=>go(k)});main.querySelector('.card').before(nav);load()}
- if(!pos.isConnected)mount.before(pos);[...nav.children].forEach(b=>b.classList.toggle('on',b.dataset.k===tab));
- const loy=['penztar','tagok','ajanlat','aff'].includes(tab);
+ if(!nav||!nav.isConnected){nav=el('div',null,'','gyt');TABS.forEach(([k,l,i,c])=>{const b=el('button',nav);b.type='button';b.dataset.k=k;b.style.setProperty('--c',c);b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${P[i]}"/></svg>`;el('span',b,l);b.onclick=()=>{go(k);if(k==='jog')drawJog().catch(()=>msg('Nem tölthető be.'))}});main.querySelector('.card').before(nav);load()}
+ if(!pos.isConnected)mount.before(pos);if(!jog.isConnected)mount.before(jog);
+ const ok=k=>k==='jog'?me.owner:can(k);[...nav.children].forEach(b=>b.hidden=!ok(b.dataset.k));if(!ok(tab))tab=TABS.map(t=>t[0]).find(ok)||'';[...nav.children].forEach(b=>b.classList.toggle('on',b.dataset.k===tab));
+ const loy=['penztar','tagok','ajanlat','aff','jog'].includes(tab);jog.hidden=tab!=='jog';
  main.querySelectorAll(':scope>.card').forEach(c=>{const h=c.querySelector('h3')?.textContent||'';c.hidden=c===card?!loy:tab!==(/Fiókok|Hirdetés|Rendszerüzen/.test(h)?'fooldal':'rendszer')});
- card.querySelector(':scope>h3')?.setAttribute('hidden','');pos.hidden=tab!=='penztar';mount.hidden=tab==='penztar';
+ card.querySelector(':scope>h3')?.setAttribute('hidden','');pos.hidden=tab!=='penztar';mount.hidden=tab==='penztar'||tab==='jog';
  mount.querySelectorAll('.hs>*').forEach(e=>{const d=e.tagName==='DETAILS';e.hidden=(d?inner(e.querySelector('summary').textContent):'tagok')!==tab})}
 let q;new MutationObserver(()=>{q||(q=requestAnimationFrame(()=>{q=0;apply()}))}).observe(document.body,{childList:true,subtree:true});

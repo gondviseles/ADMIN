@@ -626,21 +626,23 @@ service cloud.firestore {
     function isAdmin() { return isOwner() || isEditor(); }
     // Egy szerkesztő csak azt a részt éri el, amelyiket a tulajdonos neki megadta.
     function can(part) { return isOwner() || (isEditor() && part in perm().users[request.auth.token.email].docs); }
+    // Az alkalmazás-alfülek jogai szerkesztőnként (Alkalmazás beállításai → Jogosultság).
+    function app(p) { return isOwner() || (isEditor() && p in perm().users[request.auth.token.email].get('appr', [])); }
     match /coupons/{code} {
       allow get: if request.auth != null;
-      allow list, write: if isOwner();
+      allow list, write: if app('ajanlat');
     }
     match /tasks/{id} {
       allow read: if request.auth != null;
-      allow write: if isOwner();
+      allow write: if app('ajanlat');
     }
     match /requests/{id} {
-      allow read: if request.auth != null && (resource.data.uid == request.auth.uid || isOwner());
+      allow read: if request.auth != null && (resource.data.uid == request.auth.uid || app('ajanlat'));
       allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
         && id == request.auth.uid + '_' + request.resource.data.task && request.resource.data.status == 'pending'
         && request.resource.data.value.size() <= 100
         && exists(/databases/$(database)/documents/tasks/$(request.resource.data.task));
-      allow update, delete: if isOwner();
+      allow update, delete: if app('ajanlat');
     }
     match /used/{code} {
       allow get: if request.auth != null;
@@ -653,41 +655,41 @@ service cloud.firestore {
       function cp(c) { return get(/databases/$(database)/documents/coupons/$(c)).data; }
       function fresh(c) { return !exists(/databases/$(database)/documents/members/$(uid)/claims/$(c))
         && existsAfter(/databases/$(database)/documents/members/$(uid)/claims/$(c)); }
-      allow read: if me() || isOwner();
+      allow read: if me() || (app('penztar') || app('tagok') || app('ajanlat'));
       allow create: if me() && request.resource.data.points == 0
         && request.resource.data.keys().hasOnly(['last','first','email','points','created']);
-      allow update: if isOwner() || (me()
+      allow update: if (app('penztar') || app('tagok') || app('ajanlat')) || (me()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points','lastClaim'])
         && fresh(request.resource.data.lastClaim) && cp(request.resource.data.lastClaim).type == 'points'
         && request.resource.data.points == resource.data.points + cp(request.resource.data.lastClaim).value);
       match /claims/{code} {
-        allow read: if me() || isOwner();
+        allow read: if me() || app('penztar');
         allow create: if me() && request.time >= cp(code).from && request.time <= cp(code).to
           && request.resource.data.type == cp(code).type && request.resource.data.title == cp(code).title
           && request.resource.data.redeemed == false
           && (!cp(code).single || (!exists(/databases/$(database)/documents/used/$(code))
             && existsAfter(/databases/$(database)/documents/used/$(code))));
-        allow update: if isOwner() && resource.data.redeemed == false;
+        allow update: if app('penztar') && resource.data.redeemed == false;
       }
       match /notifs/{id} {
-        allow read, delete: if me() || isOwner();
-        allow create: if isOwner();
+        allow read, delete: if me() || (app('penztar') || app('tagok') || app('ajanlat'));
+        allow create: if (app('penztar') || app('tagok') || app('ajanlat'));
         allow update: if me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       }
       match /log/{id} {
-        allow read: if me() || isOwner();
-        allow create: if isOwner() || (me() && fresh(id) && cp(id).type == 'points' && request.resource.data.delta == cp(id).value);
+        allow read: if me() || (app('penztar') || app('tagok') || app('ajanlat'));
+        allow create: if (app('penztar') || app('tagok') || app('ajanlat')) || (me() && fresh(id) && cp(id).type == 'points' && request.resource.data.delta == cp(id).value);
       }
     }
 
     // Hűségprogram: szabályzat és beváltható ajánlatok; az elfogadás nem módosítható.
     match /legal/{id} {
       allow read: if true;
-      allow write: if isOwner();
+      allow write: if (id == 'pont' ? app('penztar') : app('aff'));
     }
     match /rewards/{id} {
       allow read: if request.auth != null;
-      allow write: if isOwner();
+      allow write: if app('ajanlat');
     }
     match /members/{uid}/consent/{v} {
       allow read: if request.auth != null && (request.auth.uid == uid || isOwner());
