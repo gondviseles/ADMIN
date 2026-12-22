@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Admin – App</title></head>
+<body><p>Betöltés…</p><script>
+/* Az admin „App” aloldala: ugyanazt a felületet tölti be, így nem kell két példányt karbantartani. */
+fetch('../index.html',{cache:'no-cache'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){
+ h=h.replace("base-uri 'none'","base-uri 'self'").replace(/<meta charset[^>]*>/i,'$&<base href="../">');
+ document.open();document.write(h);document.close()}).catch(function(){document.body.textContent='Az admin nem tölthető be. Frissítse az oldalt.'});
+</script></body></html>
