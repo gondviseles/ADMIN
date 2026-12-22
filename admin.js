@@ -697,6 +697,13 @@ service cloud.firestore {
       allow read: if true;
       allow write: if (id == 'pont' ? app('penztar') : id == 'sablonok' ? (app('tagok') || app('ajanlat')) : app('aff'));
     }
+    match /private/{id} {
+      allow read, write: if app('rendszer');
+    }
+    match /adminTokens/{id} {
+      allow create, update: if isAdmin() && request.resource.data.email == request.auth.token.email;
+      allow delete: if isAdmin() && resource.data.email == request.auth.token.email;
+    }
     match /rewards/{id} {
       allow read: if request.auth != null;
       allow write: if app('ajanlat');

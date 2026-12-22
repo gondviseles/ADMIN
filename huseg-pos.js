@@ -1,6 +1,6 @@
 import {initializeApp,getApps} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,doc,getDoc,updateDoc,setDoc,getDocs,writeBatch,collection,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getFirestore,doc,getDoc,updateDoc,setDoc,deleteDoc,getDocs,writeBatch,collection,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import cfg from './firebase-config.js';
 import push from './push-config.js';
 const db=getFirestore(getApps()[0]||initializeApp(cfg));
@@ -76,6 +76,22 @@ document.addEventListener('keydown',e=>{if(!document.getElementById('huseg-mount
  const k=e.code.match(/^(?:Key|Digit|Numpad)(\w)$/);us+=e.code==='Semicolon'?':':k?(e.shiftKey?k[1].toUpperCase():k[1].toLowerCase()):'';if(e.key.length===1)typed+=e.key;
  clearTimeout(timer);timer=setTimeout(flush,200)},true);
 const TABS=[['penztar','Pénztár','scan','#1b6b2a'],['tagok','Tagok','users','#1565c0'],['ajanlat','Ajánlatok','gift','#c25e00'],['aff','Szabályzat','doc','#6a3fb5'],['fooldal','Főoldal','home','#00796b'],['rendszer','Beállítások','cog','#546e7a']];
+const adm=el('div',null,'','card gyp');el('h3',adm,'Értesítések az adminnak');
+el('p',adm,'E-mail új extrapontos kérésnél. A feladó a küldő szkript Google-fiókja.');
+const fld=(l,t='input')=>el(t,el('label',adm,l));
+const mTo=fld('Címzett e-mail-cím'),mSub=fld('Tárgy'),mBody=fld('Üzenet ({nev}, {feladat}, {valasz} behelyettesítődik)','textarea');mTo.type='email';mBody.rows=5;mBody.style.cssText='width:100%;box-sizing:border-box';
+async function loadAdm(){try{const x=(await getDoc(doc(db,'private','mail'))).data()||{};mTo.value=x.to||'';mSub.value=x.subject||'Jóváhagyásra vár: {feladat}';mBody.value=x.body||'{nev} beküldte: {feladat}\nVálasz: {valasz}'}catch{msg('Az e-mail beállítás nem tölthető be (közzétette az új szabályt?).')}}
+el('button',adm,'Mentés').onclick=async()=>{try{await setDoc(doc(db,'private','mail'),{to:mTo.value.trim(),subject:mSub.value.trim(),body:mBody.value});msg('Mentve.')}catch{msg('Nem sikerült menteni.')}};
+el('button',adm,'Próba e-mail','g').onclick=async()=>{try{const r=await(await fetch(push.url,{method:'POST',body:JSON.stringify({action:'testmail',idToken:await getAuth(getApps()[0]).currentUser.getIdToken()})})).json();msg(r.ok?'Próba e-mail elküldve.':'Hiba: '+r.error)}catch{msg('A küldő szkript nem érhető el.')}};
+el('h4',adm,'Telefonos értesítés ezen az eszközön');el('p',adm,'iPhone-on előbb: Megosztás → Főképernyőhöz adás, és onnan nyissa meg az admint.');
+const M=import('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js');let fm=null;M.then(m=>fm=m).catch(()=>{});
+el('button',adm,'Bekapcsolás').onclick=async()=>{if(!window.Notification||!('PushManager' in window))return msg('Ezen az eszközön nem érhető el.');if(!push.vapidKey)return msg('Hiányzik a vapidKey az admin push-config.js fájljából.');
+ if(await Notification.requestPermission()!=='granted')return msg('Az értesítés nincs engedélyezve.');
+ try{const base=getApps()[0].options,app=getApps().find(a=>a.name==='push')||initializeApp({...base,messagingSenderId:base.appId.split(':')[1]},'push');
+  await navigator.serviceWorker.register('sw.js');const token=await fm.getToken(fm.getMessaging(app),{vapidKey:push.vapidKey,serviceWorkerRegistration:await navigator.serviceWorker.ready});
+  const id=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  await setDoc(doc(db,'adminTokens',id),{token,email:getAuth(getApps()[0]).currentUser.email,at:serverTimestamp()});localStorage.setItem('gy_admin_token',id);msg('Bekapcsolva ezen az eszközön.')}catch(e){msg('Nem sikerült: '+e.message)}};
+el('button',adm,'Kikapcsolás','g').onclick=async()=>{const id=localStorage.getItem('gy_admin_token');try{if(id)await deleteDoc(doc(db,'adminTokens',id));localStorage.removeItem('gy_admin_token');msg('Kikapcsolva.')}catch{msg('Nem sikerült.')}};
 let tab='penztar',nav,me={owner:false,appr:[]};
 TABS.push(['jog','Jogosultság','users','#b3261e']);
 const can=k=>me.owner||me.appr.includes(k);
@@ -87,11 +103,11 @@ onAuthStateChanged(getAuth(getApps()[0]),async u=>{if(!u)return;try{const d=(awa
 function go(t){tab=t;apply()}
 const inner=s=>/Szabályzat/.test(s)?'aff':/ajánlat|kupon|Extra/i.test(s)?'ajanlat':'tagok';
 function apply(){const mount=document.getElementById('huseg-mount');if(!mount)return;const card=mount.closest('.card'),main=card.parentNode;
- if(!nav||!nav.isConnected){nav=el('div',null,'','gyt');TABS.forEach(([k,l,i,c])=>{const b=el('button',nav);b.type='button';b.dataset.k=k;b.style.setProperty('--c',c);b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${P[i]}"/></svg>`;el('span',b,l);b.onclick=()=>{go(k);if(k==='jog')drawJog().catch(()=>msg('Nem tölthető be.'))}});main.querySelector('.card').before(nav);load()}
- if(!pos.isConnected)mount.before(pos);if(!jog.isConnected)mount.before(jog);
+ if(!nav||!nav.isConnected){nav=el('div',null,'','gyt');TABS.forEach(([k,l,i,c])=>{const b=el('button',nav);b.type='button';b.dataset.k=k;b.style.setProperty('--c',c);b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${P[i]}"/></svg>`;el('span',b,l);b.onclick=()=>{go(k);if(k==='rendszer')loadAdm();if(k==='jog')drawJog().catch(()=>msg('Nem tölthető be.'))}});main.querySelector('.card').before(nav);load()}
+ if(!adm.isConnected)main.append(adm);if(!pos.isConnected)mount.before(pos);if(!jog.isConnected)mount.before(jog);
  const ok=k=>k==='jog'?me.owner:can(k);[...nav.children].forEach(b=>b.hidden=!ok(b.dataset.k));if(!ok(tab))tab=TABS.map(t=>t[0]).find(ok)||'';[...nav.children].forEach(b=>b.classList.toggle('on',b.dataset.k===tab));
  const loy=['penztar','tagok','ajanlat','aff','jog'].includes(tab);jog.hidden=tab!=='jog';
- main.querySelectorAll(':scope>.card').forEach(c=>{const h=c.querySelector('h3')?.textContent||'';c.hidden=c===card?!loy:tab!==(/Fiókok|Hirdetés|Rendszerüzen/.test(h)?'fooldal':'rendszer')});
+ main.querySelectorAll(':scope>.card').forEach(c=>{const h=c.querySelector('h3')?.textContent||'';c.hidden=/Értesítő e-mail/.test(h)||(c===card?!loy:tab!==(/Fiókok|Hirdetés|Rendszerüzen/.test(h)?'fooldal':'rendszer'))});
  card.querySelector(':scope>h3')?.setAttribute('hidden','');pos.hidden=tab!=='penztar';mount.hidden=tab==='penztar'||tab==='jog';
  mount.querySelectorAll('.hs>*').forEach(e=>{const d=e.tagName==='DETAILS';e.hidden=(d?inner(e.querySelector('summary').textContent):'tagok')!==tab})}
 let q;new MutationObserver(()=>{q||(q=requestAnimationFrame(()=>{q=0;apply()}))}).observe(document.body,{childList:true,subtree:true});

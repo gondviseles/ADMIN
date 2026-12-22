@@ -31,6 +31,7 @@ btn.onclick=async()=>{dlg.style.minHeight=dlg.offsetHeight+'px';setTimeout(()=>d
   el('button',tl,'+ Új feladat').onclick=async()=>{const f=await form('Új feladat',[['title','Feladat neve'],['points','Pont','','number'],['link','Link (elhagyható)'],['linkText','Link neve'],['ask','Mit adjon meg a tag?']]);if(!f)return;const points=Number(f.points);if(!f.title||!Number.isInteger(points)||points<1)return msg('Név és pont szükséges.');
    await setDoc(doc(collection(db,'tasks')),{...f,points,order:Date.now()});tload()};
   el('h4',tl,'Jóváhagyásra vár');(await getDocs(query(collection(db,'requests'),where('status','==','pending')))).forEach(d=>{const x=d.data(),m=all.find(a=>a.id===x.uid),t=ts.find(a=>a.id===x.task);if(!m||!t)return;const r=el('p',tl,m.data().last+' '+m.data().first+' · '+t.data().title+' · '+x.value+' ');
+   el('button',r,'Üzenet').onclick=()=>notify(m.id,'');
    el('button',r,'Jóváhagyás').onclick=async()=>{try{await runTransaction(db,async tx=>{if((await tx.get(d.ref)).data().status!=='pending')throw 0;const p=(await tx.get(m.ref)).data().points,n=t.data().points;tx.update(m.ref,{points:p+n});tx.set(doc(collection(m.ref,'log')),{delta:n,note:t.data().title,at:serverTimestamp()});tx.update(d.ref,{status:'done'})});btn.onclick();await notify(m.id,t.data().points)}catch{msg('Nem sikerült.')}};
    el('button',r,'Elutasítás').onclick=async()=>{await updateDoc(d.ref,{status:'rejected'});tload()}})};
  tload().catch(()=>tl.textContent='Nem tölthető be, frissítette a szabályokat?');
