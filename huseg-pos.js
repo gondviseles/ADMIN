@@ -41,16 +41,31 @@ const res=el('div',pos),conf=el('section',pos);el('h3',conf,'Pontszámítás');
 const lab=(t,tag)=>el(tag,el('label',conf,t));
 const iPer=lab('Hány Ft-onként jár 1 pont','input'),iCur=lab('A pénztár pénzneme','select'),iRate=lab('Árfolyam (1 € = ? Ft)','input'),info=el('p',conf);
 iPer.type=iRate.type='number';[['HUF','Forint'],['EUR','Euró']].forEach(([v,l])=>el('option',iCur,l).value=v);
-const show=()=>{iPer.value=set.per;iCur.value=set.cur;iRate.value=set.rate;iRate.parentNode.hidden=set.cur!=='EUR';info.textContent='1 pont / '+per().toLocaleString('hu-HU',{maximumFractionDigits:2})+(set.cur==='EUR'?' €':' Ft')};
-el('button',conf,'Beállítás mentése').onclick=async()=>{const p=+iPer.value,r=+iRate.value;if(!(p>0&&r>0))return msg('Adjon meg pozitív számokat.');
- try{await setDoc(doc(db,'legal','pont'),set={per:p,cur:iCur.value,rate:r});show();msg('Mentve.')}catch{msg('Nem sikerült menteni.')}};
+const iDays=lab('A pontok érvényessége a jóváírástól (nap)','input');iDays.type='number';iDays.min=1;
+const show=()=>{iDays.value=set.lejarat?.at(-1)?.days||730;iPer.value=set.per;iCur.value=set.cur;iRate.value=set.rate;iRate.parentNode.hidden=set.cur!=='EUR';info.textContent='1 pont / '+per().toLocaleString('hu-HU',{maximumFractionDigits:2})+(set.cur==='EUR'?' €':' Ft')};
+el('button',conf,'Beállítás mentése').onclick=async()=>{const p=+iPer.value,r=+iRate.value,n=+iDays.value;if(!(p>0&&r>0&&Number.isInteger(n)&&n>0))return msg('Adjon meg pozitív számokat (a napok száma egész).');
+ try{const old=(await getDoc(doc(db,'legal','pont'))).data()?.lejarat||[],lejarat=(old.at(-1)?.days||730)===n?old:[...old,{from:Date.now(),days:n}];await setDoc(doc(db,'legal','pont'),set={per:p,cur:iCur.value,rate:r,lejarat});show();msg('Mentve.')}catch{msg('Nem sikerült menteni.')}};
 iCur.onchange=()=>iRate.parentNode.hidden=iCur.value!=='EUR';show();
 const load=async()=>{try{const d=await getDoc(doc(db,'legal','pont'));if(d.exists())set=d.data();show()}catch{}};
 async function move(ref,delta,note){await runTransaction(db,async t=>{const p=(await t.get(ref)).data().points+delta;if(p<0)throw new Error('Nincs elég pont.');t.update(ref,{points:p});t.set(doc(collection(ref,'log')),{delta,note,at:serverTimestamp()})})}
-const lejar=async uid=>{const ref=doc(db,'members',uid),cut=Date.now()-730*864e5;let old=0,neg=0;
- (await getDocs(collection(ref,'log'))).forEach(d=>{const v=d.data();if(v.delta<0)neg-=v.delta;else if((v.at?.toMillis()??Date.now())<cut)old+=v.delta});
- const e=old-neg;if(e<=0)return;const l=doc(ref,'log','lej-'+new Date().toISOString().slice(0,10));
- await runTransaction(db,async t=>{const p=(await t.get(ref)).data().points;if((await t.get(l)).exists())return;const n=Math.min(e,p);if(n<1)return;t.update(ref,{points:p-n});t.set(l,{delta:-n,note:'Lejárt pontok (730 nap)',at:serverTimestamp()})})};
+/* Ugyanaz a számítás, mint a weboldal huseg-lejarat.js fájljában. */
+const NAP=864e5;
+function tetelek(logs, hist = []) {
+  const days = t => hist.reduce((d, h) => t >= h.from ? h.days : d, 730);
+  const all = logs.map(x => ({ ...x, at: x.at?.toMillis?.() ?? Date.now() })).sort((a, b) => a.at - b.at || b.delta - a.delta);
+  for (const x of all) {
+    if (x.delta > 0) { x.left = x.delta; x.lost = 0; x.exp = (Math.floor((x.at + 36e5) / NAP) + days(x.at) + 1) * NAP - 36e5 - 1; continue; }
+    let need = -x.delta;
+    for (const l of all.filter(l => l.left > 0 && l.at <= x.at).sort((a, b) => a.exp - b.exp)) {
+      const n = Math.min(need, l.left); l.left -= n; need -= n; if (x.id.startsWith('lej-')) l.lost += n; if (!need) break;
+    }
+  }
+  return all;
+}
+const lejartPont = (all, now = Date.now()) => all.reduce((s, x) => s + (x.left > 0 && x.exp < now ? x.left : 0), 0);
+const lejar=async uid=>{const ref=doc(db,'members',uid),h=(await getDoc(doc(db,'legal','pont'))).data()?.lejarat;
+ const e=lejartPont(tetelek((await getDocs(collection(ref,'log'))).docs.map(d=>({id:d.id,...d.data()})),h));if(e<=0)return;const l=doc(ref,'log','lej-'+new Date().toISOString().slice(0,10));
+ await runTransaction(db,async t=>{const p=(await t.get(ref)).data().points;if((await t.get(l)).exists())return;const n=Math.min(e,p);if(n<1)return;t.update(ref,{points:p-n});t.set(l,{delta:-n,note:'Lejárt pontok',at:serverTimestamp()})})};
 async function member(id){await lejar(id).catch(()=>{});const ref=doc(db,'members',id),m=await getDoc(ref);if(!m.exists())return false;await load();const x=m.data(),offers=(await getDocs(collection(db,'rewards'))).docs.map(d=>d.data()).sort((a,b)=>a.points-b.points);
  res.textContent='';const s=el('section',res);el('h3',s,x.last+' '+x.first+' · '+x.points+' pont');
  const a=el('input',el('label',s,'Vásárolt összeg ('+(set.cur==='EUR'?'€':'Ft')+')'));a.type='number';a.step='any';a.min=0;const n=el('input',el('label',s,'Jóváírandó pont (módosítható)'));n.type='number';
@@ -107,7 +122,7 @@ async function drawJog(){jog.textContent='';const u=(await getDoc(ref())).data()
   /* A Pontszámítás alapból engedélyezett; a tiltást a 'nopont' jelzi. */
   const pl=el('label',s),pc=el('input',pl);pc.type='checkbox';pc.style.cssText='display:inline;width:auto;margin-right:8px';pc.checked=!(x.appr||[]).includes('nopont');pl.append('Pénztár – Pontszámítás módosítása');boxes[0][1].parentNode.after(pl);
   el('button',s,'Mentés').onclick=async()=>{try{const users=(await getDoc(ref())).data().users;users[mail].appr=boxes.filter(b=>b[1].checked).map(b=>b[0]).concat(pc.checked?[]:['nopont']);await updateDoc(ref(),{users});msg('Mentve.')}catch{msg('Nem sikerült menteni.')}}})}
-onAuthStateChanged(getAuth(getApps()[0]),async u=>{if(!u)return;try{const d=(await getDoc(ref())).data(),mail=u.email.toLowerCase();me={owner:!d||(d.owners||[]).map(o=>o.toLowerCase()).includes(mail),appr:d?.users?.[mail]?.appr||[]};apply()}catch{}});
+onAuthStateChanged(getAuth(getApps()[0]),async u=>{if(!u)return;load();try{const d=(await getDoc(ref())).data(),mail=u.email.toLowerCase();me={owner:!d||(d.owners||[]).map(o=>o.toLowerCase()).includes(mail),appr:d?.users?.[mail]?.appr||[]};apply()}catch{}});
 function go(t){tab=t;apply()}
 const inner=s=>/Szabályzat/.test(s)?'aff':/ajánlat|kupon|Extra/i.test(s)?'ajanlat':'tagok';
 function apply(){const mount=document.getElementById('huseg-mount');if(!mount)return;const card=mount.closest('.card'),main=card.parentNode;
