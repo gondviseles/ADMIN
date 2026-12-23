@@ -1,6 +1,6 @@
 /* Az admin frissítése: észreveszi, ha új fájlokat töltöttek fel, és „Frissítés” sávot mutat. */
 (function () {
-  const FILES = ['index.html', 'admin.js', 'admin.css', 'admin-ux.js', 'admin-panels.js', 'admin-extra.js', 'huseg-admin.js', 'huseg-pos.js', 'huseg-draw.js', 'push-config.js', 'sw.js'];
+  const FILES = ['index.html', 'admin.js', 'admin.css', 'admin-ux.js', 'admin-panels.js', 'admin-extra.js', 'huseg-admin.js', 'huseg-pos.js', 'huseg-draw.js', 'sorok.js', 'push-config.js', 'sw.js'];
   let first = null, bar = null;
   /* A fájlok TARTALMÁT hasonlítjuk (a dátum/etag akkor is változhat, ha a fájl nem). A már látott változatra nem szólunk újra. */
   const seen = (() => { try { return JSON.parse(sessionStorage.getItem('gy-seen')) || []; } catch (x) { return []; } })();

@@ -5,6 +5,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getFirestore, doc, getDocs, setDoc, deleteDoc, collection, query, where, orderBy, limit, documentId, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import cfg from './firebase-config.js';
+import { rows } from './sorok.js';
 import { TEXTS, DEFAULT_VEL, DEFAULT_COL, DEFAULT_CARDS, DEFAULT_DOC, DOC_FILE_DEFAULTS, DEFAULT_FILES, DEFAULT_MENU, DEFAULT_AI, DEFAULT_HIRLEVEL } from './texts-schema.js';
 const MANIFEST = {"id": "./", "name": "Gyógyszertáram – Gondviselés Gyógyszertár", "short_name": "Gyógyszertáram", "description": "Gondviselés Gyógyszertár – nyitvatartás, akciók, receptek és tünetkereső egy helyen.", "display": "standalone", "display_override": ["standalone", "minimal-ui"], "start_url": "./", "scope": "./", "lang": "hu", "dir": "ltr", "theme_color": "#0f2a1b", "background_color": "#ffffff", "shortcuts": [{"name": "Nyitvatartás", "url": "./#nyitvatartas"}, {"name": "Receptek", "url": "receptek"}, {"name": "Tünetkereső", "url": "tunetek-kereso"}, {"name": "Gyógyszer-labirintus", "url": "gyogyszer-labirintus"}], "categories": ["health", "medical"], "prefer_related_applications": false, "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}, {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}, {"src": "icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]};
 const manifestFor = (set, rev) => ({ ...MANIFEST, icons: set ? [['192', '192', 'any'], ['512', '512', 'any'], ['512', '512-maskable', 'maskable']].map(([s, f, p]) => ({ src: 'ikon/' + set + '-' + f + '.png?v=' + rev, sizes: s + 'x' + s, type: 'image/png', purpose: p })) : MANIFEST.icons });
@@ -1201,23 +1202,25 @@ document.addEventListener('change', async e => {
 async function adThumb(a) { return a.pending ? (await idb.get('ad:' + a.id)) || '' : (a.file ? siteBase() + 'hirdetesek/' + a.file + '?t=' + (published ? published.rev : 0) : ''); }
 V.app = async () => {
   const A = S.app, h = A.hirdetes || {};
-  const lines = (l, k) => (l || []).map(o => k.map(x => o[x] || '').join(' | ').replace(/( \| )+$/, '')).join('\n');
   const sel = (id, cur, opts) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   $('#main').innerHTML = `<h2>Alkalmazás beállításai</h2>
   <div class="card"><h3>Hűségpontok</h3><label><input type="checkbox" id="ap-h" ${A.husegRejtett ? 'checked' : ''}> Elrejtés („Hamarosan elérhető” üzenet)</label></div>
   <div class="card"><h3>Értesítő e-mail</h3><p class="muted">Az Apps Script-es értesítő szkript webcíme (https://script.google.com/…). Jóváhagyásra váró kérésnél a szkript e-mailt küld.</p><input id="ap-nu" value="${esc(A.notifyUrl || '')}" placeholder="https://script.google.com/macros/s/…/exec"></div>
   <div class="card"><h3>Hűségprogram kezelése</h3><div id="huseg-mount"></div></div>
-  <div class="card"><h3>Fiókok a főoldalon</h3><p class="muted">Soronként: Felirat | hivatkozás. Üresen nincs fiók.</p><textarea id="ap-f" rows="5">${esc(lines(A.fiokok, ['label', 'href']))}</textarea></div>
+  <div class="card"><h3>Fiókok a főoldalon</h3><p class="muted">Ha nincs sor, nincs fiók.</p><div id="ap-f"></div></div>
   <div class="card"><h3>Hirdetés-panel helye és mérete</h3>${sel('ap-s', h.slot || '', [['', 'Felül'], ['iframe-alatt', 'Az akciók alatt'], ['fiok-alatt', 'A fiókok alatt'], ['rejtett', 'Rejtett']])}
   <label>Szélesség (%)</label><input id="ap-w" type="number" min="30" max="100" value="${+h.width || 100}">${sel('ap-a', h.align || 'kozep', [['bal', 'Balra'], ['kozep', 'Középre'], ['jobb', 'Jobbra']])}
   <p class="muted">A képeknél a Hirdetések fülön egyenként állítható, hol jelenjenek meg.</p></div>
-  <div class="card"><h3>Rendszerüzenetek</h3><p class="muted">Soronként: Cím | szöveg | kezdőnap (ÉÉÉÉ-HH-NN) | zárónap | gombfelirat | hivatkozás</p><textarea id="ap-u" rows="5">${esc(lines(A.uzenetek, ['title', 'text', 'from', 'to', 'btnLabel', 'btnHref']))}</textarea></div>`;
-  const parse = (id, k) => $(id).value.split('\n').filter(l => l.trim()).map(l => { const p = l.split('|').map(x => x.trim()); return Object.fromEntries(k.map((x, i) => [x, p[i] || ''])); });
-  $('#main').querySelectorAll('[id^="ap-"]:is(textarea,select,input)').forEach(e => e.onchange = async () => {
-    S.app = { ...S.app, husegRejtett: $('#ap-h').checked, notifyUrl: $('#ap-nu').value.trim(), fiokok: parse('#ap-f', ['label', 'href']), uzenetek: parse('#ap-u', ['title', 'text', 'from', 'to', 'btnLabel', 'btnHref']).map(m => ({ id: 'm' + hash(m.title + m.text), ...m })),
+  <div class="card"><h3>Rendszerüzenetek</h3><div id="ap-u"></div></div>`;
+  let fiokok, uzenetek;
+  const save = async () => {
+    S.app = { ...S.app, husegRejtett: $('#ap-h').checked, notifyUrl: $('#ap-nu').value.trim(), fiokok: fiokok(), uzenetek: uzenetek().map(m => ({ ...m, id: 'm' + hash((m.title || '') + (m.text || '')) })),
       hirdetes: { slot: $('#ap-s').value, width: +$('#ap-w').value || 100, align: $('#ap-a').value } };
     await saveDoc('app', S.app); toast('Mentve (közzététel után él).');
-  });
+  };
+  fiokok = rows($('#ap-f'), [{ k: 'label', label: 'Felirat' }, { k: 'href', label: 'Hova vezessen?', type: 'link' }], A.fiokok, { add: 'Új fiók', onChange: save });
+  uzenetek = rows($('#ap-u'), [{ k: 'title', label: 'Cím' }, { k: 'text', label: 'Szöveg', type: 'area' }, { k: 'from', label: 'Kezdőnap', type: 'date' }, { k: 'to', label: 'Zárónap', type: 'date' }, { k: 'btnLabel', label: 'Gomb felirata' }, { k: 'btnHref', label: 'Gomb célja', type: 'link' }], A.uzenetek, { add: 'Új üzenet', onChange: save });
+  $('#main').querySelectorAll('[id^="ap-"]:is(textarea,select,input)').forEach(e => e.onchange = save);
 };
 V.hirdetesek = async () => {
   const items = await Promise.all(S.hirdetesek.map(async (a, i) => `<div class="item ad" draggable="true" data-i="${i}"><div><img src="${esc(await adThumb(a))}" alt=""><div class="muted">AD${i + 1}${a.pending ? ' · új (még nincs feltöltve)' : ''}</div></div>

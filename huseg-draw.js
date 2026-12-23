@@ -3,19 +3,24 @@ import {getApps,initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/
 import {getAuth} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {getFirestore,doc,getDoc,setDoc,getDocs,collection,query,orderBy,limit} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import cfg from './firebase-config.js';
+import {rows} from './sorok.js';
 const app=getApps()[0]||initializeApp(cfg),au=getAuth(app),db=getFirestore(app);
 const el=(t,p,x)=>{const e=document.createElement(t);if(x)e.textContent=x;p.append(e);return e};
-const day=ms=>ms?new Date(ms-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10):'',ms=(d,end)=>{if(!d)return 0;const m=d.match(/^(\d{4})\D+(\d{1,2})\D+(\d{1,2})\D*$/);if(!m)throw 'Hibás dátum: '+d+' (helyesen: 2026-12-22)';return new Date(m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0')+(end?'T23:59:59':'T00:00')).getTime()};
+const day=ms=>ms?new Date(ms-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10):'',ms=(d,end)=>d?new Date(d+(end?'T23:59:59':'T00:00')).getTime():0;
 async function build(box){
  const c=(await getDoc(doc(db,'draw','config'))).data()||{mode:'off',title:'Napi meglepetés',cooldownHours:24,validDays:30,rulesVersion:1,rules:'',url:'',prizes:[]};
  const inp=(l,v,type='text')=>{const w=el('label',box,l),i=el(type==='area'?'textarea':'input',w);if(type==='area')i.rows=6;else i.type=type;i.value=v??'';return i};
  const mode=el('select',el('label',box,'Állapot'));[['off','Rejtett'],['timed','Időszakos'],['permanent','Tartós']].forEach(([v,l])=>el('option',mode,l).value=v);mode.value=c.mode;
  const title=inp('Játék neve',c.title),from=inp('Időszak kezdete',day(c.from),'date'),to=inp('Időszak vége',day(c.to),'date'),cd=inp('Pörgetés ennyi óránként',c.cooldownHours,'number'),vd=inp('Nyert kupon érvényes (nap)',c.validDays,'number'),url=inp('Sorsoló Worker címe',c.url,'url'),rules=inp('Játékszabályzat',c.rules,'area');
- el('p',box,'Nyeremények, soronként: név | típus (targy, kupon, pont, semmi) | érték | súly | darab | kezdőnap | zárónap | min. időköz (nap). Tárgynál a darab, a napok és az időköz számít, a többinél az érték és a súly.');
- const T={item:'targy',coupon:'kupon',points:'pont',none:'semmi'},list=inp('',c.prizes.map(p=>[p.name,T[p.type],p.value,p.weight,p.qty,day(p.from),day(p.to),(p.minGapHours||0)/24].join(' | ')).join('\n'),'area');
+ el('h4',box,'Nyeremények');el('p',box,'Legalább egy nem „Tárgy” típusú, 0-nál nagyobb súlyú nyeremény kell. A nagyobb súly gyakoribb nyerést jelent.');
+ const item=p=>p.type==='item',other=p=>!item(p);
+ const list=rows(el('div',box),[{k:'name',label:'Nyeremény neve'},{k:'type',label:'Típus',type:'select',options:[['points','Pont'],['coupon','Kupon'],['item','Tárgy'],['none','Nem nyert']]},
+  {k:'value',label:'Érték',type:'number',show:p=>p.type==='points'||p.type==='coupon'},{k:'weight',label:'Súly (esély)',type:'number',show:other},
+  {k:'qty',label:'Darabszám',type:'number',show:item},{k:'from',label:'Kezdőnap',type:'date',show:item},{k:'to',label:'Zárónap',type:'date',show:item},{k:'gap',label:'Legalább ennyi nap két nyerés között',type:'number',show:item}],
+  c.prizes.map(p=>({...p,from:day(p.from),to:day(p.to),gap:(p.minGapHours||0)/24})),{add:'Új nyeremény',blank:()=>({type:'points'})});
  const msg=el('p',box);
- el('button',box,'Mentés').onclick=async()=>{try{const prizes=list.value.split('\n').filter(x=>x.trim()).map(line=>{const[name,t,v,w,q,f,u,g]=line.split('|').map(x=>x.trim()),type=Object.keys(T).find(k=>T[k]===t);if(!name||!type)throw 'Hibás sor: '+line;
-    const p={id:(type+'-'+name).toLowerCase().replace(/[^a-z0-9áéíóöőúüű]+/g,'-'),name,type,value:+v||0,weight:+w||0,qty:+q||0,from:ms(f),to:ms(u,1),minGapHours:Math.round((+g||0)*24)};if(type==='item'&&!(p.qty&&p.from&&p.to>p.from))throw 'Tárgynál darab és időszak kell: '+name;return p});
+ el('button',box,'Mentés').onclick=async()=>{try{const prizes=list().map(r=>{const name=(r.name||'').trim(),type=r.type;if(!name)throw 'Minden nyereménynek adjon nevet.';
+    const p={id:(type+'-'+name).toLowerCase().replace(/[^a-z0-9áéíóöőúüű]+/g,'-'),name,type,value:+r.value||0,weight:+r.weight||0,qty:+r.qty||0,from:ms(r.from),to:ms(r.to,1),minGapHours:Math.round((+r.gap||0)*24)};if(type==='item'&&!(p.qty&&p.from&&p.to>p.from))throw 'Tárgynál darab és időszak kell: '+name;return p});
    if(!prizes.some(p=>p.type!=='item'&&p.weight>0))throw 'Kell legalább egy súlyozott, nem tárgy nyeremény.';if(!rules.value.trim())throw 'A játékszabályzat kötelező.';
    const version=rules.value===c.rules?c.rulesVersion:c.rulesVersion+1;Object.assign(c,{mode:mode.value,title:title.value.trim(),from:ms(from.value),to:ms(to.value,1),cooldownHours:Math.max(1,+cd.value||24),validDays:+vd.value||30,url:url.value.trim(),rules:rules.value,rulesVersion:version,prizes});
    await setDoc(doc(db,'draw','config'),c);msg.textContent='Mentve, azonnal él.'}catch(e){msg.textContent=typeof e==='string'?e:'Nem sikerült menteni (frissítette a szabályokat?).'}};
