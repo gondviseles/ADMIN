@@ -45,11 +45,15 @@ btn.onclick=async()=>{dlg.style.minHeight=dlg.offsetHeight+'px';setTimeout(()=>d
  const nm=el('input',aj);nm.placeholder='Ajánlat neve';nm.maxLength=80;const pt=el('input',aj);pt.type='number';pt.placeholder='Pont';el('label',aj,'Kép (elhagyható)');const fi=el('input',aj);fi.type='file';fi.accept='image/*';
  const add=el('button',aj,'+ Hozzáadás'),al=el('div',aj);
  const shrink=async f=>{const b=await createImageBitmap(f),k=Math.min(1,360/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.82)};
- const aload=async()=>{const q=await getDocs(collection(db,'rewards'));al.textContent='';q.docs.sort((a,b)=>a.data().points-b.data().points).forEach(d=>{const x=d.data(),r=el('p',al,x.title+' · '+x.points+' pont ');
+ const aload=async()=>{const q=await getDocs(collection(db,'rewards'));al.textContent='';const list=q.docs.sort((a,b)=>(a.data().order??a.data().points)-(b.data().order??b.data().points));
+  const move=async(i,j)=>{const l=[...list];[l[i],l[j]]=[l[j],l[i]];try{await Promise.all(l.map((d,n)=>updateDoc(d.ref,{order:n})))}catch{msg('A sorrend mentése nem sikerült.')}await aload()};
+  list.forEach((d,i)=>{const x=d.data(),r=el('p',al,(i+1)+'. '+x.title+' · '+x.points+' pont ');
+  if(i)el('button',r,'↑').onclick=()=>move(i,i-1);
+  if(i<list.length-1)el('button',r,'↓').onclick=()=>move(i,i+1);
   el('button',r,'Pont átírása').onclick=async()=>{const f=await form('Pont átírása',[['n','Pont',x.points,'number']]);const n=Number(f?.n);if(Number.isInteger(n)&&n>0){await updateDoc(d.ref,{points:n});aload()}};
   el('button',r,'Törlés').onclick=async()=>{if(await yes('Törli az ajánlatot?')){await deleteDoc(d.ref);aload()}}})};
  add.onclick=async()=>{const title=nm.value.trim(),points=Number(pt.value);if(!title||!Number.isInteger(points)||points<1)return msg('Adjon meg nevet és pontot.');add.disabled=true;
-  try{await setDoc(doc(collection(db,'rewards')),{title,points,img:fi.files[0]?await shrink(fi.files[0]):''});nm.value=pt.value=fi.value='';await aload()}catch{msg('Nem sikerült.')}add.disabled=false};
+  try{await setDoc(doc(collection(db,'rewards')),{title,points,order:Date.now(),img:fi.files[0]?await shrink(fi.files[0]):''});nm.value=pt.value=fi.value='';await aload()}catch{msg('Nem sikerült.')}add.disabled=false};
  aload().catch(()=>al.textContent='Nem tölthető be (frissítette a szabályokat?).');
  const sel=new Set(),chk=(d,row)=>{const c=el('input',row);c.type='checkbox';c.style.width='auto';c.checked=sel.has(d.id);c.onchange=()=>{c.checked?sel.add(d.id):sel.delete(d.id);cn.textContent=sel.size+' kijelölve'};return c};
  const bk=el('details',dlg);dlg.insertBefore(bk,s);el('summary',bk,'Csoportos művelet (kijelölt tagoknak)');const cn=el('p',bk,'0 kijelölve');
