@@ -644,6 +644,8 @@ service cloud.firestore {
         && request.resource.data.value.size() <= 100
         && exists(/databases/$(database)/documents/tasks/$(request.resource.data.task));
       allow update, delete: if app('ajanlat');
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid
+        && get(/databases/$(database)/documents/members/$(request.auth.uid)).data.get('deleting', false);
     }
     match /used/{code} {
       allow get: if request.auth != null;
@@ -672,9 +674,16 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points','lastClaim'])
         && fresh(request.resource.data.lastClaim) && cp(request.resource.data.lastClaim).type == 'points'
         && request.resource.data.points == resource.data.points + cp(request.resource.data.lastClaim).value);
+      // Saját fiók törlése és pontlejárat
+      function bye() { return me() && get(/databases/$(database)/documents/members/$(uid)).data.get('deleting', false); }
+      allow update: if me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleting','suspended'])
+        && request.resource.data.deleting == true && request.resource.data.suspended == true;
+      allow delete: if me() && resource.data.get('deleting', false);
+      allow update: if me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points'])
+        && request.resource.data.points >= 0 && request.resource.data.points < resource.data.points;
       match /claims/{code} {
         allow read: if me() || app('penztar');
-        allow delete: if isOwner();
+        allow delete: if isOwner() || bye();
         allow create: if me() && !get(/databases/$(database)/documents/members/$(uid)).data.get('suspended', false) && request.time >= cp(code).from && request.time <= cp(code).to
           && request.resource.data.type == cp(code).type && request.resource.data.title == cp(code).title
           && request.resource.data.redeemed == false
@@ -693,7 +702,9 @@ service cloud.firestore {
         allow update: if me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       }
       match /log/{id} {
-        allow delete: if isOwner();
+        allow delete: if isOwner() || bye();
+        allow create: if me() && id.matches('lej-.*') && request.resource.data.delta < 0
+          && request.resource.data.delta == getAfter(/databases/$(database)/documents/members/$(uid)).data.points - get(/databases/$(database)/documents/members/$(uid)).data.points;
         allow read: if me() || (app('penztar') || app('tagok') || app('ajanlat'));
         allow create: if (id == 'hirlevel' && news() && request.resource.data.keys().hasOnly(['delta','note','at'])
           && request.resource.data.delta == newsPts() && request.resource.data.at == request.time)
@@ -727,7 +738,8 @@ service cloud.firestore {
     }
     match /members/{uid}/consent/{v} {
       allow read: if request.auth != null && (request.auth.uid == uid || isOwner());
-      allow delete: if isOwner();
+      allow delete: if isOwner() || (request.auth != null && request.auth.uid == uid
+        && get(/databases/$(database)/documents/members/$(uid)).data.get('deleting', false));
       allow create: if request.auth != null && request.auth.uid == uid
         && request.resource.data.v == v && request.resource.data.at == request.time
         && v == (exists(/databases/$(database)/documents/legal/szabalyzat)

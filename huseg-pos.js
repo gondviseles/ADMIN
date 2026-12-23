@@ -47,7 +47,11 @@ el('button',conf,'Beállítás mentése').onclick=async()=>{const p=+iPer.value,
 iCur.onchange=()=>iRate.parentNode.hidden=iCur.value!=='EUR';show();
 const load=async()=>{try{const d=await getDoc(doc(db,'legal','pont'));if(d.exists())set=d.data();show()}catch{}};
 async function move(ref,delta,note){await runTransaction(db,async t=>{const p=(await t.get(ref)).data().points+delta;if(p<0)throw new Error('Nincs elég pont.');t.update(ref,{points:p});t.set(doc(collection(ref,'log')),{delta,note,at:serverTimestamp()})})}
-async function member(id){const ref=doc(db,'members',id),m=await getDoc(ref);if(!m.exists())return false;await load();const x=m.data(),offers=(await getDocs(collection(db,'rewards'))).docs.map(d=>d.data()).sort((a,b)=>a.points-b.points);
+const lejar=async uid=>{const ref=doc(db,'members',uid),cut=Date.now()-730*864e5;let old=0,neg=0;
+ (await getDocs(collection(ref,'log'))).forEach(d=>{const v=d.data();if(v.delta<0)neg-=v.delta;else if((v.at?.toMillis()??Date.now())<cut)old+=v.delta});
+ const e=old-neg;if(e<=0)return;const l=doc(ref,'log','lej-'+new Date().toISOString().slice(0,10));
+ await runTransaction(db,async t=>{const p=(await t.get(ref)).data().points;if((await t.get(l)).exists())return;const n=Math.min(e,p);if(n<1)return;t.update(ref,{points:p-n});t.set(l,{delta:-n,note:'Lejárt pontok (730 nap)',at:serverTimestamp()})})};
+async function member(id){await lejar(id).catch(()=>{});const ref=doc(db,'members',id),m=await getDoc(ref);if(!m.exists())return false;await load();const x=m.data(),offers=(await getDocs(collection(db,'rewards'))).docs.map(d=>d.data()).sort((a,b)=>a.points-b.points);
  res.textContent='';const s=el('section',res);el('h3',s,x.last+' '+x.first+' · '+x.points+' pont');
  const a=el('input',el('label',s,'Vásárolt összeg ('+(set.cur==='EUR'?'€':'Ft')+')'));a.type='number';a.step='any';a.min=0;const n=el('input',el('label',s,'Jóváírandó pont (módosítható)'));n.type='number';
  a.oninput=()=>n.value=Math.floor(+a.value/per()+1e-9)||'';
