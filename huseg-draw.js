@@ -30,7 +30,7 @@ async function build(box){
  el('button',box,'Nyerő időpontok generálása').onclick=async()=>{const u=url.value.trim().replace(/\/$/,'');if(!u){msg.textContent='Adja meg a Worker címét.';return}if(u!==(c.url||'').replace(/\/$/,'')){msg.textContent='Előbb nyomja meg a Mentés gombot.';return}
   let step='belépési azonosító lekérése';
   try{const token=await au.currentUser.getIdToken();step='kérés küldése';
-   const r=await fetch(u+'/init',{method:'POST',headers:{Authorization:'Bearer '+token}});step='válasz feldolgozása (HTTP '+r.status+')';
+   const r=await fetch(u+'/idopontok',{method:'POST',headers:{Authorization:'Bearer '+token}});step='válasz feldolgozása (HTTP '+r.status+')';
    const body=await r.text();let j;try{j=JSON.parse(body)}catch{throw new Error(body.slice(0,150))}
    msg.textContent=r.ok?j.created+' új időpont készült.':'A Worker válasza (HTTP '+r.status+'): '+j.error}
   catch(e){let info;try{const g=await(await fetch(u,{cache:'no-store'})).json();info='Worker verzió: '+g.verzio+', SA: '+(g.SA?'rendben':'HIÁNYZIK')+', ORIGINS: '+(g.engedelyezett?'rendben':'nincs benne '+location.origin)}catch{info='A Worker címe GET kéréssel sem válaszol.'}

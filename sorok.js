@@ -5,7 +5,12 @@ const el = (t, p, x) => { const e = document.createElement(t); if (x) e.textCont
 export const LINKS = [['', '– nincs –'], ['/', 'Főoldal'], ['/receptek', 'Receptek'], ['/web-gyogyszeresz', 'Web gyógyszerész'], ['/tunetek-kereso', 'Tünetkereső'], ['/gyogyszer-labirintus', 'Gyógyszer-labirintus'], ['/dokumentumtar', 'Dokumentumtár'], ['/szinezok', 'Színezők'], ['/jatekok', 'Játékok'], ['/husegpontok', 'Hűségpontok'], ['/porgetes', 'Napi meglepetés'], ['/blog-tortenelem', 'Blog – történelem'], ['/tortenelmunk-galeria', 'Történelmünk galéria'], ['/#nyitvatartas', 'Nyitvatartás'], ['/#kapcsolat', 'Kapcsolat']];
 
 const isoDate = v => { const m = String(v || '').match(/^(\d{4})\D+(\d{1,2})\D+(\d{1,2})/); return m ? m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0') : ''; };
-const shrink = async file => { const b = await createImageBitmap(file), k = Math.min(1, 360 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = b.width * k; c.height = b.height * k; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .8); };
+/* legfeljebb 640 px; ha túl nagy (a beállítás-dokumentum mérete korlátos), fokozatosan tömörít, majd kicsinyít */
+const shrink = async file => { const b = await createImageBitmap(file), c = document.createElement('canvas'); let out = '';
+  for (let max = 640; max >= 400; max -= 80) { const k = Math.min(1, max / Math.max(b.width, b.height)); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(b, 0, 0, c.width, c.height);
+    for (const q of [.9, .84, .78]) { out = c.toDataURL('image/jpeg', q); if (out.length < 130000) return out; } }
+  return out; };
 const options = (s, list, v) => { for (const [val, label] of list) el('option', s, label).value = val; s.value = v; };
 
 /* fields: [{k, label, type: 'text'|'area'|'date'|'number'|'select'|'link', options, show(row)}]; visszaadja: () => sorok */
@@ -20,7 +25,7 @@ export function rows(box, fields, data, { add = 'Új sor', blank = () => ({}), o
       const grid = el('div', card); grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 10px';
       for (const f of fields) {
         if (f.show && !f.show(row)) continue;
-        const w = el('label', grid, f.label);
+        const w = el(f.type === 'image' ? 'div' : 'label', grid, f.label);
         const set = v => { row[f.k] = v; onChange(); };
         if (f.type === 'select') {
           if (row[f.k] === undefined) row[f.k] = f.options[0][0];
