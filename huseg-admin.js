@@ -3,6 +3,7 @@ import {initializeApp,getApps} from 'https://www.gstatic.com/firebasejs/10.14.1/
 import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword as reg,signInWithEmailAndPassword as login,signOut,sendPasswordResetEmail as reset} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {getFirestore,doc,getDoc,setDoc,getDocs,collection,onSnapshot,query,orderBy,where,updateDoc,deleteDoc,writeBatch,increment,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import cfg from './firebase-config.js';
+import './huseg-log.js';
 const app=getApps()[0]||initializeApp(cfg),au=getAuth(app),db=getFirestore(app);
 const el=(t,p,x)=>{const e=document.createElement(t);if(x)e.textContent=x;p.append(e);return e};
 const dlg=document.createElement('div'),btn={};dlg.className='hs';dlg.open=true;dlg.showModal=()=>{};

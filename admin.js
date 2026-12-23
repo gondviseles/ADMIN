@@ -656,6 +656,13 @@ service cloud.firestore {
       function cp(c) { return get(/databases/$(database)/documents/coupons/$(c)).data; }
       function fresh(c) { return !exists(/databases/$(database)/documents/members/$(uid)/claims/$(c))
         && existsAfter(/databases/$(database)/documents/members/$(uid)/claims/$(c)); }
+      function news() { return me() && !get(/databases/$(database)/documents/members/$(uid)).data.get('suspended', false)
+        && request.auth.token.email_verified && exists(/databases/$(database)/documents/subscribers/$(hashing.sha256(request.auth.token.email.lower()).toHexString().lower())); }
+      function newsPts() { return get(/databases/$(database)/documents/tasks/hirlevel).data.points; }
+      allow update: if news() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points'])
+        && !exists(/databases/$(database)/documents/members/$(uid)/log/hirlevel)
+        && existsAfter(/databases/$(database)/documents/members/$(uid)/log/hirlevel)
+        && request.resource.data.points == resource.data.points + newsPts();
       allow read: if me() || (app('penztar') || app('tagok') || app('ajanlat'));
       allow delete: if isOwner();
       allow create: if me() && request.resource.data.points == 0
@@ -688,7 +695,9 @@ service cloud.firestore {
       match /log/{id} {
         allow delete: if isOwner();
         allow read: if me() || (app('penztar') || app('tagok') || app('ajanlat'));
-        allow create: if (app('penztar') || app('tagok') || app('ajanlat')) || (me() && fresh(id) && cp(id).type == 'points' && request.resource.data.delta == cp(id).value);
+        allow create: if (id == 'hirlevel' && news() && request.resource.data.keys().hasOnly(['delta','note','at'])
+          && request.resource.data.delta == newsPts() && request.resource.data.at == request.time)
+          || (app('penztar') || app('tagok') || app('ajanlat')) || (me() && fresh(id) && cp(id).type == 'points' && request.resource.data.delta == cp(id).value);
       }
     }
 
