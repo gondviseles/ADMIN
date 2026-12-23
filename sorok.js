@@ -5,6 +5,7 @@ const el = (t, p, x) => { const e = document.createElement(t); if (x) e.textCont
 export const LINKS = [['', '– nincs –'], ['/', 'Főoldal'], ['/receptek', 'Receptek'], ['/web-gyogyszeresz', 'Web gyógyszerész'], ['/tunetek-kereso', 'Tünetkereső'], ['/gyogyszer-labirintus', 'Gyógyszer-labirintus'], ['/dokumentumtar', 'Dokumentumtár'], ['/szinezok', 'Színezők'], ['/jatekok', 'Játékok'], ['/husegpontok', 'Hűségpontok'], ['/porgetes', 'Napi meglepetés'], ['/blog-tortenelem', 'Blog – történelem'], ['/tortenelmunk-galeria', 'Történelmünk galéria'], ['/#nyitvatartas', 'Nyitvatartás'], ['/#kapcsolat', 'Kapcsolat']];
 
 const isoDate = v => { const m = String(v || '').match(/^(\d{4})\D+(\d{1,2})\D+(\d{1,2})/); return m ? m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0') : ''; };
+const shrink = async file => { const b = await createImageBitmap(file), k = Math.min(1, 360 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = b.width * k; c.height = b.height * k; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .8); };
 const options = (s, list, v) => { for (const [val, label] of list) el('option', s, label).value = val; s.value = v; };
 
 /* fields: [{k, label, type: 'text'|'area'|'date'|'number'|'select'|'link', options, show(row)}]; visszaadja: () => sorok */
@@ -25,6 +26,10 @@ export function rows(box, fields, data, { add = 'Új sor', blank = () => ({}), o
           if (row[f.k] === undefined) row[f.k] = f.options[0][0];
           const s = el('select', w); options(s, f.options, row[f.k]);
           s.onchange = () => { set(s.value); draw(); };
+        } else if (f.type === 'image') {
+          if (row[f.k]) { const im = el('img', w); im.src = row[f.k]; im.alt = ''; im.style.cssText = 'display:block;max-width:90px;max-height:90px;border-radius:8px;margin:4px 0'; const rm = el('button', w, 'Kép törlése'); rm.type = 'button'; rm.onclick = e => { e.preventDefault(); set(''); draw(); }; }
+          const inp = el('input', w); inp.type = 'file'; inp.accept = 'image/*';
+          inp.onchange = async () => { if (!inp.files[0]) return; try { set(await shrink(inp.files[0])); draw(); } catch (e) { inp.value = ''; alert('A kép nem olvasható.'); } };
         } else if (f.type === 'link') {
           const cur = row[f.k] || '', known = LINKS.some(([v]) => v === cur), s = el('select', w);
           options(s, [...LINKS, ['*', 'Egyéni cím…']], known ? cur : '*');
@@ -45,5 +50,5 @@ export function rows(box, fields, data, { add = 'Új sor', blank = () => ({}), o
   }
   addBtn.onclick = () => { list.push(blank()); draw(); };
   draw();
-  return () => list.filter(r => fields.some(f => f.type !== 'select' && String(r[f.k] ?? '').trim() !== '')).map(r => ({ ...r }));
+  return () => list.filter(r => fields.some(f => f.type !== 'select' && f.type !== 'image' && String(r[f.k] ?? '').trim() !== '')).map(r => ({ ...r }));
 }
