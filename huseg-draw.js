@@ -21,14 +21,21 @@ async function build(box){
   {k:'from',label:'Kezdőnap (tárgynál kötelező)',type:'date'},{k:'to',label:'Zárónap (tárgynál kötelező)',type:'date'},{k:'gap',label:'Legalább ennyi nap két nyerés között',type:'number',show:item}],
   c.prizes.map(p=>({...p,daily:p.daily||'',from:day(p.from),to:day(p.to),gap:(p.minGapHours||0)/24})),{add:'Új nyeremény',blank:()=>({type:'points',weight:10}),onChange:()=>showOdds()});
  showOdds();
- const msg=el('p',box);
+ const msg=el('p',box);msg.style.whiteSpace='pre-wrap';
  el('button',box,'Mentés').onclick=async()=>{try{const prizes=list().map(r=>{const name=(r.name||'').trim(),type=r.type;if(!name)throw 'Minden nyereménynek adjon nevet.';
     const p={id:(type+'-'+name).toLowerCase().replace(/[^a-z0-9áéíóöőúüű]+/g,'-'),name,type,value:+r.value||0,weight:+r.weight||0,qty:+r.qty||0,daily:type==='item'?0:Math.max(0,Math.floor(+r.daily||0)),from:ms(r.from),to:ms(r.to,1),minGapHours:Math.round((+r.gap||0)*24),img:r.img||''};if(type==='item'&&!(p.qty&&p.from&&p.to>p.from))throw 'Tárgynál darab és időszak kell: '+name;if(p.from&&p.to&&p.to<p.from)throw 'A zárónap nem lehet a kezdőnap előtt: '+name;return p});
    if(!prizes.some(p=>p.type!=='item'&&p.type!=='respin'&&p.weight>0&&!p.daily&&!p.from&&!p.to))throw 'Kell legalább egy mindig elérhető sor (napi korlát és dátum nélkül), pl. „Nem nyert” vagy „Pont”.';if(!rules.value.trim())throw 'A játékszabályzat kötelező.';
    const version=rules.value===c.rules?c.rulesVersion:c.rulesVersion+1;Object.assign(c,{mode:mode.value,title:title.value.trim(),from:ms(from.value),to:ms(to.value,1),cooldownHours:Math.max(1,+cd.value||24),validDays:+vd.value||30,url:url.value.trim(),rules:rules.value,rulesVersion:version,prizes});
    await setDoc(doc(db,'draw','config'),c);msg.textContent=c.mode==='off'?'Mentve. FIGYELEM: az Állapot „Rejtett”, ezért a kerék nem látszik az appban.':'Mentve. A kerék a Hűségpontok oldalon látszik'+(c.mode==='timed'?' a megadott időszakban.':'.')}catch(e){msg.textContent=typeof e==='string'?e:'Nem sikerült menteni (frissítette a szabályokat?).'}};
  el('button',box,'Nyerő időpontok generálása').onclick=async()=>{const u=url.value.trim().replace(/\/$/,'');if(!u){msg.textContent='Adja meg a Worker címét.';return}if(u!==(c.url||'').replace(/\/$/,'')){msg.textContent='Előbb nyomja meg a Mentés gombot.';return}
-  try{const r=await fetch(u+'/init',{method:'POST',headers:{Authorization:'Bearer '+await au.currentUser.getIdToken()}}),j=await r.json();msg.textContent=r.ok?j.created+' új időpont készült.':j.error}catch{try{const g=await(await fetch(u,{cache:'no-store'})).json();msg.textContent=g.engedelyezett?'A Worker elérhető, de a kérés nem sikerült. Próbálja újra.':'A Worker fut, de az ORIGINS-ben nincs benne (vagy nincs Deploy-olva): '+location.origin}catch{try{await fetch(u,{mode:'no-cors'});msg.textContent='A cím válaszol, de nem az új Worker-kód fut rajta. Másolja be a worker.js-t, majd Deploy.'}catch{msg.textContent='Ez a cím egyáltalán nem érhető el. Ellenőrizze a Worker címét (Cloudflare → Visit gomb), illetve a böngésző reklámblokkolóját.'}}}};
+  let step='belépési azonosító lekérése';
+  try{const token=await au.currentUser.getIdToken();step='kérés küldése';
+   const r=await fetch(u+'/init',{method:'POST',headers:{Authorization:'Bearer '+token}});step='válasz feldolgozása (HTTP '+r.status+')';
+   const body=await r.text();let j;try{j=JSON.parse(body)}catch{throw new Error(body.slice(0,150))}
+   msg.textContent=r.ok?j.created+' új időpont készült.':'A Worker válasza (HTTP '+r.status+'): '+j.error}
+  catch(e){let info;try{const g=await(await fetch(u,{cache:'no-store'})).json();info='Worker verzió: '+g.verzio+', SA: '+(g.SA?'rendben':'HIÁNYZIK')+', ORIGINS: '+(g.engedelyezett?'rendben':'nincs benne '+location.origin)}catch{info='A Worker címe GET kéréssel sem válaszol.'}
+   msg.textContent='Hiba – '+step+': '+e.message+'\n'+info}};
+
  el('button',box,'Utolsó 100 pörgetés').onclick=async()=>{const s=await getDocs(query(collection(db,'drawAudit'),orderBy('at','desc'),limit(100)));msg.style.whiteSpace='pre-wrap';msg.textContent=s.docs.map(d=>{const x=d.data();return x.at.toDate().toISOString()+' · '+x.uid+' · '+x.prize+(x.momentId?' · '+x.momentId:'')}).join('\n')||'Még nincs.'};
 }
 new MutationObserver(()=>{const h=document.querySelector('#huseg-mount .hs');if(!h||!h.children.length||h.querySelector('#hd'))return;const d=el('details',h);d.id='hd';el('summary',d,'Nyereményjáték ajánlat (Napi meglepetés)');build(el('div',d)).catch(()=>el('p',d,'Nem tölthető be.'))}).observe(document.body,{childList:true,subtree:true});
