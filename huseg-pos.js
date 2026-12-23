@@ -104,7 +104,9 @@ const can=k=>me.owner||me.appr.includes(k);
 const jog=el('div',null,'','gyp'),ref=()=>doc(db,'site','hozzaferesek');
 async function drawJog(){jog.textContent='';const u=(await getDoc(ref())).data()?.users||{};if(!Object.keys(u).length)el('p',jog,'Még nincs szerkesztő. A „Felhasználók és jogosultságok” oldalon vehet fel.');
  Object.entries(u).forEach(([mail,x])=>{const s=el('section',jog);el('h3',s,(x.name||mail));el('small',s,mail);const boxes=TABS.filter(t=>t[0]!=='jog').map(([k,l])=>{const lb=el('label',s),c=el('input',lb);c.type='checkbox';c.style.cssText='display:inline;width:auto;margin-right:8px';c.checked=(x.appr||[]).includes(k);lb.append(l);return[k,c]});
-  el('button',s,'Mentés').onclick=async()=>{try{const users=(await getDoc(ref())).data().users;users[mail].appr=boxes.filter(b=>b[1].checked).map(b=>b[0]);await updateDoc(ref(),{users});msg('Mentve.')}catch{msg('Nem sikerült menteni.')}}})}
+  /* A Pontszámítás alapból engedélyezett; a tiltást a 'nopont' jelzi. */
+  const pl=el('label',s),pc=el('input',pl);pc.type='checkbox';pc.style.cssText='display:inline;width:auto;margin-right:8px';pc.checked=!(x.appr||[]).includes('nopont');pl.append('Pénztár – Pontszámítás módosítása');boxes[0][1].parentNode.after(pl);
+  el('button',s,'Mentés').onclick=async()=>{try{const users=(await getDoc(ref())).data().users;users[mail].appr=boxes.filter(b=>b[1].checked).map(b=>b[0]).concat(pc.checked?[]:['nopont']);await updateDoc(ref(),{users});msg('Mentve.')}catch{msg('Nem sikerült menteni.')}}})}
 onAuthStateChanged(getAuth(getApps()[0]),async u=>{if(!u)return;try{const d=(await getDoc(ref())).data(),mail=u.email.toLowerCase();me={owner:!d||(d.owners||[]).map(o=>o.toLowerCase()).includes(mail),appr:d?.users?.[mail]?.appr||[]};apply()}catch{}});
 function go(t){tab=t;apply()}
 const inner=s=>/Szabályzat/.test(s)?'aff':/ajánlat|kupon|Extra/i.test(s)?'ajanlat':'tagok';
@@ -114,6 +116,6 @@ function apply(){const mount=document.getElementById('huseg-mount');if(!mount)re
  const ok=k=>k==='jog'?me.owner:can(k);[...nav.children].forEach(b=>b.hidden=!ok(b.dataset.k));if(!ok(tab))tab=TABS.map(t=>t[0]).find(ok)||'';[...nav.children].forEach(b=>b.classList.toggle('on',b.dataset.k===tab));
  const loy=['penztar','tagok','ajanlat','aff','jog'].includes(tab);jog.hidden=tab!=='jog';
  main.querySelectorAll(':scope>.card').forEach(c=>{const h=c.querySelector('h3')?.textContent||'';c.hidden=/Értesítő e-mail/.test(h)||(c===card?!loy:tab!==(/Fiókok|Hirdetés|Rendszerüzen/.test(h)?'fooldal':'rendszer'))});
- card.querySelector(':scope>h3')?.setAttribute('hidden','');pos.hidden=tab!=='penztar';mount.hidden=tab==='penztar'||tab==='jog';
+ card.querySelector(':scope>h3')?.setAttribute('hidden','');pos.hidden=tab!=='penztar';conf.hidden=!me.owner&&me.appr.includes('nopont');mount.hidden=tab==='penztar'||tab==='jog';
  mount.querySelectorAll('.hs>*').forEach(e=>{const d=e.tagName==='DETAILS';e.hidden=(d?inner(e.querySelector('summary').textContent):'tagok')!==tab})}
 let q;new MutationObserver(()=>{q||(q=requestAnimationFrame(()=>{q=0;apply()}))}).observe(document.body,{childList:true,subtree:true});

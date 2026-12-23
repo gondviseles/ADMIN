@@ -716,7 +716,7 @@ service cloud.firestore {
     // Hűségprogram: szabályzat és beváltható ajánlatok; az elfogadás nem módosítható.
     match /legal/{id} {
       allow read: if true;
-      allow write: if (id == 'pont' ? app('penztar') : id == 'sablonok' ? (app('tagok') || app('ajanlat')) : app('aff'));
+      allow write: if (id == 'pont' ? (app('penztar') && (isOwner() || !('nopont' in perm().users[request.auth.token.email].get('appr', [])))) : id == 'sablonok' ? (app('tagok') || app('ajanlat')) : app('aff'));
     }
     match /private/{id} {
       allow read, write: if app('rendszer');
