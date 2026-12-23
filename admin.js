@@ -713,6 +713,14 @@ service cloud.firestore {
       allow create, update: if isAdmin() && request.resource.data.email == request.auth.token.email;
       allow delete: if isAdmin() && resource.data.email == request.auth.token.email;
     }
+    match /draw/{id} {
+      allow read: if request.auth != null;
+      allow write: if app('ajanlat');
+    }
+    // Nyerő időpontokat és pörgetési állapotot csak a sorsoló szerver ír; a napló nem módosítható.
+    match /drawAudit/{id} {
+      allow read: if app('ajanlat');
+    }
     match /rewards/{id} {
       allow read: if request.auth != null;
       allow write: if app('ajanlat');
