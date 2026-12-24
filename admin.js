@@ -671,7 +671,8 @@ service cloud.firestore {
       allow delete: if isOwner();
       allow create: if me() && request.resource.data.points == 0
         && request.resource.data.keys().hasOnly(['last','first','email','points','created'])
-        && request.resource.data.email == request.auth.token.email;
+        && request.resource.data.email == request.auth.token.email
+        && request.auth.token.email_verified == true;
       allow update: if (app('penztar') || app('tagok') || app('ajanlat')) || (me()
         && !resource.data.get('suspended', false)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points','lastClaim'])
