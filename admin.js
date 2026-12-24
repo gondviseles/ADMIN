@@ -6,6 +6,7 @@ import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signO
 import { getFirestore, doc, getDocs, setDoc, deleteDoc, collection, query, where, orderBy, limit, documentId, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import cfg from './firebase-config.js';
 import { rows } from './sorok.js';
+import { SITE_ICONS } from './site-ikonok.js';
 import { TEXTS, DEFAULT_VEL, DEFAULT_COL, DEFAULT_CARDS, DEFAULT_DOC, DOC_FILE_DEFAULTS, DEFAULT_FILES, DEFAULT_MENU, DEFAULT_AI, DEFAULT_HIRLEVEL } from './texts-schema.js';
 const MANIFEST = {"id": "./", "name": "Gyógyszertáram – Gondviselés Gyógyszertár", "short_name": "Gyógyszertáram", "description": "Gondviselés Gyógyszertár – nyitvatartás, akciók, receptek és tünetkereső egy helyen.", "display": "standalone", "display_override": ["standalone", "minimal-ui"], "start_url": "./", "scope": "./", "lang": "hu", "dir": "ltr", "theme_color": "#0f2a1b", "background_color": "#ffffff", "shortcuts": [{"name": "Nyitvatartás", "url": "./#nyitvatartas"}, {"name": "Receptek", "url": "receptek"}, {"name": "Tünetkereső", "url": "tunetek-kereso"}, {"name": "Gyógyszer-labirintus", "url": "gyogyszer-labirintus"}], "categories": ["health", "medical"], "prefer_related_applications": false, "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}, {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}, {"src": "icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]};
 const manifestFor = (set, rev) => ({ ...MANIFEST, icons: set ? [['192', '192', 'any'], ['512', '512', 'any'], ['512', '512-maskable', 'maskable']].map(([s, f, p]) => ({ src: 'ikon/' + set + '-' + f + '.png?v=' + rev, sizes: s + 'x' + s, type: 'image/png', purpose: p })) : MANIFEST.icons });
@@ -867,17 +868,46 @@ async function saveRendk(id, isNew) {
 }
 
 /* --- kártyák (játékok, web gyógyszerész): szöveg, sorrend, elrejtés, törlés, új kártya, ikon --- */
+const DEF_CATS = [{ id: 'all', label: 'Összes', ico: 'border-all' }, { id: 'kviz', label: 'Kvíz játékok', ico: 'brain' }, { id: 'gyerek', label: 'Gyerekeknek', ico: 'child-reaching' }, { id: 'video', label: 'Videójátékok', ico: 'gamepad' }];
+const DEF_CARDCATS = { 'egeszsegugyi-kviz': ['kviz'], 'gyogynoveny-teszt': ['kviz'], 'napi-kihivas': ['kviz'], 'gyogyszer-labirintus': ['gyerek', 'video'], szinezok: ['gyerek'] };
+const CAT_ICONS = ['border-all', 'brain', 'child-reaching', 'gamepad', 'puzzle-piece', 'palette', 'star', 'heart', 'heart-pulse', 'leaf', 'pills', 'stethoscope', 'lightbulb', 'bullseye', 'book-open', 'dumbbell', 'utensils', 'tooth', 'virus', 'moon', 'sun', 'snowflake', 'fire', 'droplet', 'microscope', 'eye'];
+const cardCats = c => Array.isArray(c.cats) ? c.cats : (DEF_CARDCATS[c.id] || (c.cat ? [c.cat] : []));
+const isBaseCat = id => DEF_CATS.some(d => d.id === id);
+const catIco = n => { const i = SITE_ICONS[n]; return i ? `<svg viewBox="${i[0]}" style="width:22px;height:22px;fill:currentColor;vertical-align:-5px">${i[1]}</svg>` : ''; };
+function catRows() {
+  const n = S.kartyak.cats.length;
+  return S.kartyak.cats.map((c, i) => `<div class="item" style="${c.hidden ? 'opacity:.6' : ''}">${catIco(c.ico)}<div class="t"><b>${esc(c.label)}</b><small>${isBaseCat(c.id) ? 'beépített' : 'saját'} · ${c.id === 'all' ? 'minden játék' : S.kartyak.jatekok.filter(k => !k.ad && cardCats(k).includes(c.id)).length + ' játék'}${c.hidden ? ' · <b>elrejtve</b>' : ''}</small></div><button data-act="ct-up" data-i="${i}" ${i ? '' : 'disabled'}>↑</button><button data-act="ct-down" data-i="${i}" ${i < n - 1 ? '' : 'disabled'}>↓</button><button data-act="ct-edit" data-id="${esc(c.id)}">Szerkesztés</button><button data-act="ct-hide" data-id="${esc(c.id)}">${c.hidden ? 'Megjelenítés' : 'Elrejtés'}</button>${isBaseCat(c.id) ? '' : `<button class="danger" data-act="ct-del" data-id="${esc(c.id)}">Törlés</button>`}</div>`).join('');
+}
+function catForm(id) {
+  const c = id ? S.kartyak.cats.find(x => x.id === id) : { id: 'c-' + uid().toLowerCase().replace(/[^a-z0-9-]/g, ''), label: '', ico: 'star' };
+  const icons = [...new Set([c.ico, ...CAT_ICONS])].filter(n => SITE_ICONS[n]);
+  $('#main').innerHTML = `<h2>${id ? 'Kategória szerkesztése' : 'Új kategória'}</h2><div class="card" id="ct-box" data-id="${esc(c.id)}"><label>Gomb felirata</label><input id="ct-label" maxlength="40" value="${esc(c.label)}">
+  <label>Ikon</label><div style="display:flex;flex-wrap:wrap;gap:8px">${icons.map(n => `<label class="inl" title="${n}" style="border:1px solid #cfd8d3;border-radius:10px;padding:8px"><input type="radio" name="ct-ico" value="${n}" ${n === c.ico ? 'checked' : ''}> ${catIco(n)}</label>`).join('')}</div>
+  ${c.id === 'all' ? '<p class="muted">Ebben a nézetben minden játék látszik.</p>' : `<h3>Ide tartozó játékok</h3>${S.kartyak.jatekok.filter(k => !k.ad).map(k => `<label class="inl" style="display:block"><input type="checkbox" name="ct-card" value="${esc(k.id)}" ${cardCats(k).includes(c.id) ? 'checked' : ''}> ${esc(k.title)}</label>`).join('')}`}
+  <div class="row"><button class="primary" data-act="ct-save">Mentés (vázlat)</button><button data-act="back">Mégse</button></div></div>`;
+}
+async function saveCat() {
+  const id = $('#ct-box').dataset.id, label = $('#ct-label').value.trim(), ico = (document.querySelector('[name=ct-ico]:checked') || {}).value || 'star';
+  if (!label) return toast('A felirat kötelező.', true);
+  let c = S.kartyak.cats.find(x => x.id === id); if (!c) S.kartyak.cats.push(c = { id });
+  c.label = label; c.ico = ico;
+  const sel = new Set([...document.querySelectorAll('[name=ct-card]:checked')].map(e => e.value));
+  if (id !== 'all') S.kartyak.jatekok.filter(k => !k.ad).forEach(k => { const old = cardCats(k).filter(x => x !== id); k.cats = sel.has(k.id) ? [...old, id] : old; });
+  await saveK();
+}
 const KG = { jatekok: 'Ismeretterjesztő játékok (főoldali választó)', web: 'Web gyógyszerész' };
 const KCATS = { '': 'Nincs (csak az „Összes” nézetben látszik)', kviz: 'Kvíz játékok', gyerek: 'Gyerekeknek', video: 'Videójátékok' };
 const KICO = { '': 'Nincs ikon', steth: 'Orvos (sztetoszkóp)', house: 'Rendelő (épület)' };
 const okKHref = h => typeof h === 'string' && h.length < 400 && !/[\s"'<>\\]/.test(h) && !h.includes('..') && (/^https:\/\//i.test(h) || /^(tel|mailto):[A-Za-z0-9+@._%-]+$/.test(h) || /^#[A-Za-z0-9_-]+$/.test(h) || /^\/(?!\/)[A-Za-z0-9_\-\/]*(\?[A-Za-z0-9_=&%.\-]*)?(#[A-Za-z0-9_-]+)?$/.test(h) || /^[A-Za-z0-9_][A-Za-z0-9_\-.\/]*(#[A-Za-z0-9_-]+)?$/.test(h));
 function normKartyak(k) {                              // a beépített kártyák mindig megvannak (kivéve a törölteket); a hiányzókat pótolja
   const Df = JSON.parse(JSON.stringify(DEFAULT_CARDS)), out = { jatekok: [], web: [], removed: [...new Set(((k && k.removed) || []).map(String))] };
+  out.cats = JSON.parse(JSON.stringify((k && Array.isArray(k.cats) && k.cats) || DEF_CATS));
+  DEF_CATS.forEach(d => { if (!out.cats.some(c => c.id === d.id)) out.cats.push({ ...d }); });
   ['jatekok', 'web'].forEach(g => { out[g] = JSON.parse(JSON.stringify((k && Array.isArray(k[g]) && k[g]) || Df[g]));
     Df[g].forEach(d => { if (!out[g].some(c => c.id === d.id) && !out.removed.includes(d.id)) out[g].push(d); }); });
   return out;
 }
-const pubKartyak = () => { const o = { jatekok: [], web: [], removed: S.kartyak.removed || [] }; ['jatekok', 'web'].forEach(g => o[g] = S.kartyak[g].map(({ iconPend, filePend, ...c }) => { if (PUBSKIP.kfile.has(c.id)) { delete c.file; delete c.fname; c.href = ''; } if (PUBSKIP.kicon.has(c.id)) delete c.icon; return c; })); return o; };
+const pubKartyak = () => { const o = { jatekok: [], web: [], removed: S.kartyak.removed || [], cats: S.kartyak.cats }; ['jatekok', 'web'].forEach(g => o[g] = S.kartyak[g].map(({ iconPend, filePend, ...c }) => { if (PUBSKIP.kfile.has(c.id)) { delete c.file; delete c.fname; c.href = ''; } if (PUBSKIP.kicon.has(c.id)) delete c.icon; return c; })); return o; };
 const kartyaIcons = () => ['jatekok', 'web'].flatMap(g => S.kartyak[g].map(c => c.icon).filter(Boolean));
 const defCard = id => ['jatekok', 'web'].flatMap(g => DEFAULT_CARDS[g].map(c => ({ ...c, g }))).find(c => c.id === id);
 async function kartyaIconSrc(c) { if (!c.icon) return ''; if (c.iconPend) return (await idb.get('kicon:' + c.id)) || ''; return siteBase() + c.icon; }
@@ -887,6 +917,7 @@ V.kartyak = async () => {
     return `<div class="item" style="${c.hidden ? 'opacity:.6' : ''}"><b style="min-width:2em">${i + 1}.</b>${src ? `<img src="${esc(src)}" alt="" style="width:40px;height:40px;object-fit:contain;border-radius:8px;background:#e5eae6">` : ''}<div class="t"><b>${esc(c.title)}</b><small>${c.custom && !c.dflt ? 'saját kártya' : 'beépített kártya'}${c.hidden ? ' · <b>elrejtve az oldalon</b>' : ''}${c.iconPend ? ' · új ikon, még nincs feltöltve' : ''}${c.file ? ' · fájl: ' + esc(c.file) + (c.filePend ? ' (még nincs feltöltve)' : '') : ''}</small></div><button data-act="k-up" data-g="${g}" data-i="${i}" ${i ? '' : 'disabled'}>↑</button><button data-act="k-down" data-g="${g}" data-i="${i}" ${i < n - 1 ? '' : 'disabled'}>↓</button><button data-act="k-edit" data-g="${g}" data-id="${esc(c.id)}">Szerkesztés</button><button data-act="k-hide" data-g="${g}" data-id="${esc(c.id)}">${c.hidden ? 'Megjelenítés' : 'Elrejtés'}</button>${c.nodel ? '' : `<button class="danger" data-act="k-del" data-g="${g}" data-id="${esc(c.id)}">Törlés</button>`}</div>`; }))).join('');
   const gone = (S.kartyak.removed || []).map(defCard).filter(Boolean);
   $('#main').innerHTML = `<h2>Kártyák: játékok és web gyógyszerész</h2>${chgBanner('kartyak')}<div class="card"><p class="muted">Minden kártya szerkeszthető (cím, leírás, gomb, ikon), <b>elrejthető</b> (az oldalon nem látszik, de megmarad), <b>törölhető</b>, a sorrendet a nyilakkal állíthatod, és <b>új kártya</b> is hozzáadható. A beépített kártyák törlés után lent visszahozhatók. A módosítások a Közzététel után jelennek meg az oldalon.</p></div>`
+    + `<div class="card"><h3 style="margin-top:0">Játék-kategóriák (szűrőgombok a Játékok oldalon)</h3><p class="muted">Átírható a felirat és az ikon, beállítható, mely játékok tartoznak ide. A beépített kategóriák csak elrejthetők, a saját kategóriák törölhetők is.</p>${catRows()}<div class="row"><button class="primary" data-act="ct-new">+ Új kategória</button></div></div>`
     + (await Promise.all(['jatekok', 'web'].map(async g => `<div class="card"><h3 style="margin-top:0">${KG[g]}</h3>${await rows(g)}<div class="row"><button class="primary" data-act="k-new" data-g="${g}">+ Új kártya</button></div></div>`))).join('')
     + (gone.length ? `<div class="card"><h3 style="margin-top:0">Törölt beépített kártyák</h3>${gone.map(c => `<div class="item"><div class="t"><b>${esc(c.title)}</b><small>${KG[c.g]}</small></div><button data-act="k-restore" data-id="${esc(c.id)}">Visszahozás</button></div>`).join('')}</div>` : '')
     + `<div class="row"><button data-act="k-reset">Alapértelmezett kártyák, szövegek és sorrend</button></div>`;
@@ -905,7 +936,7 @@ async function renderKForm() {
   <label>Leírás</label><textarea id="k-desc">${esc(c.desc || '')}</textarea>
   ${c.fixedCta ? '<p class="muted">A gomb felirata ennél a kártyánál automatikus.</p>' : `<label>Gomb / hivatkozás felirata</label><input id="k-cta" value="${esc(c.cta || '')}">`}
   ${hasHref ? `<label>${c.id === 'haziorvosok' ? 'A kártya alján lévő hivatkozás címe' : 'Hivatkozás (https://… vagy az oldal neve, pl. /receptek)'}</label><input id="k-href" value="${esc(c.href || '')}" placeholder="https://">${c.custom ? `<label class="inl"><input type="checkbox" id="k-newtab" ${c.newTab ? 'checked' : ''}> Új lapon nyíljon meg</label>` : ''}` : ''}
-  ${g === 'jatekok' && c.custom ? `<label>Kategória (a szűrőgombokhoz)</label><select id="k-cat">${Object.entries(KCATS).map(([v, t]) => `<option value="${v}" ${v === (c.cat || '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
+  ${g === 'jatekok' ? `<label>Kategóriák (a szűrőgombokhoz)</label>${S.kartyak.cats.filter(k => k.id !== 'all').map(k => `<label class="inl"><input type="checkbox" name="k-cats" value="${esc(k.id)}" ${cardCats(c).includes(k.id) ? 'checked' : ''}> ${esc(k.label)}</label>`).join(' ')}` : ''}
   ${c.custom ? `<label>${g === 'jatekok' ? 'Játék fájlja (HTML; a tárház gyökerébe kerül, a kártya erre mutat)' : 'Fájl (PDF, kép, dokumentum, HTML; a kártya erre mutat; legfeljebb 8 MB)'}</label><input type="file" id="k-file" ${g === 'jatekok' ? 'accept=".html,.htm,text/html"' : ''}>
   <p class="muted">${c.newFile ? 'Kiválasztott új fájl: <b>' + esc(c.newFile.name) + '</b>' : (c.file && !c.fileRm ? 'Jelenlegi fájl: <b>' + esc(c.fname || c.file) + '</b> (' + esc(c.file) + ')' : 'Nincs feltöltött fájl: ilyenkor a fenti hivatkozás működik.')}</p>${c.file && !c.fileRm ? `<label class="inl"><input type="checkbox" id="k-filerm"> Feltöltött fájl eltávolítása</label>` : ''}` : ''}
   <label>Ikon (nem kötelező; a fájl neve a tárházban is megmarad)</label><input type="file" id="k-icon" accept="image/*">
@@ -917,7 +948,7 @@ function readKForm() {
   const c = KF; if (!c || !$('#k-title')) return;
   c.title = $('#k-title').value.trim(); c.desc = ($('#k-desc') || { value: c.desc || '' }).value.trim();
   if ($('#k-cta')) c.cta = $('#k-cta').value.trim(); if ($('#k-href')) c.href = $('#k-href').value.trim();
-  if ($('#k-newtab')) c.newTab = $('#k-newtab').checked; if ($('#k-cat')) c.cat = $('#k-cat').value; if ($('#k-icorm')) c.iconRm = $('#k-icorm').checked; if ($('#k-filerm')) c.fileRm = $('#k-filerm').checked;
+  if ($('#k-newtab')) c.newTab = $('#k-newtab').checked; if (c.g === 'jatekok') c.cats = [...document.querySelectorAll('[name=k-cats]:checked')].map(e => e.value); if ($('#k-icorm')) c.iconRm = $('#k-icorm').checked; if ($('#k-filerm')) c.fileRm = $('#k-filerm').checked;
   document.querySelectorAll('[data-kb]').forEach(el => { const b = (c.blocks || [])[+el.dataset.kb]; if (!b) return; const f = el.dataset.kbf; b[f] = f === 'lines' ? el.value.split('\n').map(x => x.trim()).filter(Boolean) : el.value; });
 }
 async function saveKartya() {
@@ -1585,6 +1616,12 @@ document.addEventListener('click', async e => {
     if (a === 'mn-save') { readMenu(); for (const n of S.menu.nav) if (n.h && !okKHref(n.h)) return toast('Hibás hivatkozás: ' + n.h, true); await saveMenu(); toast('Mentve (vázlat).'); return go('menu'); }
     if (a === 'mn-reset') { if (await confirmBox('Visszaállítod az alapértelmezett fejléc-füleket (felirat, hivatkozás, sorrend, rejtés)? Az újonnan felvett fülek törlődnek.', 'Igen, visszaállítás')) { S.menu.nav = JSON.parse(JSON.stringify(DEFAULT_MENU.nav)); await saveMenu(); toast('Visszaállítva (vázlat).'); go('menu'); } return; }
     if (a === 'mp-reset') { if (await confirmBox('Visszaállítod a főoldali panelek alapértelmezett sorrendjét és elrejtését? (A saját panelek és kiegészítések megmaradnak.)', 'Igen, visszaállítás')) { { const keepC = S.menu.fooldal.custom || [], keepE = S.menu.fooldal.extra || {}; S.menu.fooldal = JSON.parse(JSON.stringify(DEFAULT_MENU.fooldal)); S.menu.fooldal.custom = keepC; S.menu.fooldal.extra = keepE; keepC.forEach(c => S.menu.fooldal.order.push(c.id)); } await saveMenu(); toast('Visszaállítva (vázlat). A saját panelek megmaradtak.'); go('menu'); } return; }
+    if (a === 'ct-new') return catForm();
+    if (a === 'ct-edit') return catForm(id);
+    if (a === 'ct-save') return saveCat();
+    if (a === 'ct-up' || a === 'ct-down') { move(S.kartyak.cats, i, i + (a === 'ct-up' ? -1 : 1)); return saveK(); }
+    if (a === 'ct-hide') { const c = S.kartyak.cats.find(x => x.id === id); if (c.hidden) delete c.hidden; else c.hidden = true; return saveK(); }
+    if (a === 'ct-del') { if (isBaseCat(id)) return; if (await confirmBox('Törlöd ezt a kategóriát? A játékok megmaradnak.', 'Igen, törlés')) { S.kartyak.cats = S.kartyak.cats.filter(x => x.id !== id); S.kartyak.jatekok.forEach(k => { if (k.cats) k.cats = k.cats.filter(x => x !== id); }); return saveK(); } return; }
     if (a === 'k-new') return kartyaForm(t.dataset.g);
     if (a === 'k-edit') return kartyaForm(t.dataset.g, id);
     if (a === 'k-save') return saveKartya();
