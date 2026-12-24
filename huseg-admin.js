@@ -6,10 +6,12 @@ import cfg from './firebase-config.js';
 import './huseg-log.js';
 const app=getApps()[0]||initializeApp(cfg),au=getAuth(app),db=getFirestore(app);
 const el=(t,p,x)=>{const e=document.createElement(t);if(x)e.textContent=x;p.append(e);return e};
+/* Kártyaszám: a fiókazonosítóból képzett 9 jegyű szám (az oldalon és az adminban ugyanez a képlet). */
+const cardNo=async id=>{const h=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('GY:'+id)));return String(h.slice(0,6).reduce((n,b)=>n*256+b,0)%1e9).padStart(9,'0')},showNo=n=>n.replace(/(...)(?=.)/g,'$1 ');
 const dlg=document.createElement('div'),btn={};dlg.className='hs';dlg.open=true;dlg.showModal=()=>{};
 const st=el('style',document.head,'.hs details{background:var(--card,#8881);border:1px solid #8883;border-radius:22px;padding:14px;margin:10px 0}.hs summary{font-weight:700;cursor:pointer}.hs input,.hs select{box-sizing:border-box;width:100%;margin:5px 0}.hs button{border-radius:99px;margin:4px}.hs video{width:100%;border-radius:18px}');
 new MutationObserver(()=>{const m=document.getElementById('huseg-mount');if(m&&!m.contains(dlg)){m.append(dlg);au.currentUser&&btn.onclick()}}).observe(document.body,{childList:true,subtree:true});
-btn.onclick=async()=>{dlg.style.minHeight=dlg.offsetHeight+'px';setTimeout(()=>dlg.style.minHeight='',2500);dlg.textContent='';const s=el('input',dlg);s.placeholder='Keresés: név, e-mail vagy QR-kód';const list=el('div',dlg);dlg.open||dlg.showModal();
+btn.onclick=async()=>{dlg.style.minHeight=dlg.offsetHeight+'px';setTimeout(()=>dlg.style.minHeight='',2500);dlg.textContent='';const s=el('input',dlg);s.placeholder='Keresés: név, e-mail, kártyaszám vagy QR-kód';const list=el('div',dlg);dlg.open||dlg.showModal();
  let all;try{all=(await getDocs(collection(db,'members'))).docs}catch{all=[]}
  const box=el('details',dlg);dlg.insertBefore(box,s);el('summary',box,'Új kupon / promóciós kód / pontlink');
  const inp=(ph,type='text',v='')=>{const i=el('input',box);i.placeholder=i.title=ph;i.type=type;i.value=v;return i};
@@ -75,7 +77,8 @@ btn.onclick=async()=>{dlg.style.minHeight=dlg.offsetHeight+'px';setTimeout(()=>d
   try{for(const g of chunks([...sel])){const b=writeBatch(db);g.forEach(id=>{b.update(doc(db,'members',id),{points:increment(n)});b.set(doc(collection(doc(db,'members',id),'log')),{delta:n,note:bn.value.trim(),at:serverTimestamp()})});await b.commit()}msg('Kész.');btn.onclick()}catch{msg('Nem sikerült.')}};
  const bt=el('textarea',bk);bt.placeholder='Egyedi értesítés szövege';bt.maxLength=300;bt.rows=3;
  el('button',bk,'Értesítés küldése a kijelölteknek').onclick=async()=>{if(!sel.size||!bt.value.trim()||!await yes(sel.size+' tagnak küldi?'))return;try{await sendN([...sel],bt.value.trim());msg('Elküldve.')}catch{msg('Nem sikerült.')}};
- const draw=()=>{window.__all=all.map(d=>d.id);list.textContent='';const q=s.value.trim().toLowerCase();all.filter(d=>{const x=d.data();return ('gy:'+d.id+' '+x.last+' '+x.first+' '+x.email).toLowerCase().includes(q)}).slice(0,30).forEach(d=>{const x=d.data(),row=el('p',list),cb=chk(d,row),t=el('span',row,`${x.last} ${x.first} · ${x.email} · ${x.points} pont${x.suspended?' · ⛔ felfüggesztve':''} `);
+ const codes=new Map(await Promise.all(all.map(async d=>[d.id,await cardNo(d.id)])));
+ const draw=()=>{window.__all=all.map(d=>d.id);list.textContent='';const q=s.value.trim().toLowerCase(),nq=/^[\d\s-]{3,}$/.test(q)?q.replace(/\D/g,''):'';all.filter(d=>{const x=d.data();return (nq&&codes.get(d.id).includes(nq))||('gy:'+d.id+' '+x.last+' '+x.first+' '+x.email).toLowerCase().includes(q)}).slice(0,30).forEach(d=>{const x=d.data(),row=el('p',list),cb=chk(d,row),t=el('span',row,`${x.last} ${x.first} · ${showNo(codes.get(d.id))} · ${x.email} · ${x.points} pont${x.suspended?' · ⛔ felfüggesztve':''} `);
   el('button',row,'Adatok').onclick=async()=>{const f=await form('Tag adatai',[['last','Vezetéknév',x.last],['first','Keresztnév',x.first],['email','Kapcsolattartási e-mail',x.email,'email']]);if(!f?.last||!f.first)return;const{last,first,email}=f;if(!/^\S+@\S+\.\S+$/.test(email))return msg('Hibás e-mail-cím.');try{await updateDoc(d.ref,{last,first,email});btn.onclick()}catch{msg('Nem sikerült.')}};
   el('button',row,x.suspended?'Visszaállítás':'Felfüggesztés').onclick=async()=>{if(!await yes(x.last+' '+x.first+(x.suspended?' fiókját visszaállítja?':' fiókját felfüggeszti? Az adatai megmaradnak.')))return;try{await updateDoc(d.ref,{suspended:!x.suspended});btn.onclick()}catch{msg('Nem sikerült.')}};
   el('button',row,'Törlés').onclick=async()=>{if(!await yes(x.last+' '+x.first+' minden hűségadatát VÉGLEG törli?'))return;try{

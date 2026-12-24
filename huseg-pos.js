@@ -5,6 +5,8 @@ import cfg from './firebase-config.js';
 import push from './push-config.js';
 const db=getFirestore(getApps()[0]||initializeApp(cfg));
 const el=(t,p,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;p&&p.append(e);return e};
+/* Kártyaszám: a fiókazonosítóból képzett 9 jegyű szám (az oldalon és az adminban ugyanez a képlet). */
+const cardNo=async id=>{const h=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('GY:'+id)));return String(h.slice(0,6).reduce((n,b)=>n*256+b,0)%1e9).padStart(9,'0')},showNo=n=>n.replace(/(...)(?=.)/g,'$1 ');
 const P={scan:'M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M7 8v8M11 8v8M14 8v8M17 8v8',users:'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M17 4a4 4 0 010 7M22 21c0-3-1-5-4-6',gift:'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7C5 7 7 1 12 7c5-6 7 0 0 0',doc:'M6 3h9l4 4v14H6zM9 11h7M9 15h7',home:'M3 11l9-8 9 8M5 10v11h14V10',cog:'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3'};
 el('style',document.head,`.gyt{display:flex;flex-direction:row;flex-wrap:wrap;gap:8px;width:100%;margin:0 0 14px}.gyt button{display:flex;align-items:center;gap:8px;border:0;border-radius:14px;padding:11px 16px;font-weight:700;cursor:pointer;background:color-mix(in srgb,var(--c) 14%,transparent);color:inherit}.gyt svg{width:20px;height:20px;color:var(--c)}.gyt .on{background:var(--c);color:#fff}.gyt .on svg{color:#fff}
 .gyd{border:0;border-radius:22px;padding:22px;width:min(92vw,420px);box-shadow:0 20px 60px #0006;background:Canvas;color:CanvasText}.gyd::backdrop{background:#0008}.gyd label{display:block;margin:10px 0;font-weight:600}.gyd input,.gyp input,.gyp select{display:block;box-sizing:border-box;width:100%;margin:5px 0;padding:11px;border-radius:12px;border:1px solid #8886;font:inherit}.gyd div{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
@@ -37,6 +39,11 @@ const per=()=>set.cur==='EUR'?set.per/set.rate:set.per;
 const pos=el('div',null,'','gyp');
 const top=el('section',pos);el('h3',top,'Olvassa be a kártyát vagy kupont');el('p',top,'USB / Bluetooth olvasóval csak olvassa be, nem kell gombot nyomni.');
 const cam=el('button',top,'Kamera használata','g'),vid=el('video',top);vid.hidden=true;vid.playsInline=true;
+const hand=el('div',top),hin=el('input',hand),hbt=el('button',hand,'Tag megnyitása');hin.inputMode='numeric';hin.maxLength=11;hin.placeholder='Kártyaszám kézi beírása';hbt.type='button';
+const byNo=async()=>{const n=hin.value.replace(/\D/g,'');if(n.length!==9)return msg('A kártyaszám 9 számjegy.');hbt.disabled=true;
+ try{const hits=[];for(const d of (await getDocs(collection(db,'members'))).docs)if(await cardNo(d.id)===n)hits.push(d);
+  if(!hits.length)msg('Nincs ilyen kártyaszámú tag.');else if(hits.length>1){msg('Két tagnak is ez a száma, keressen név szerint.');go('tagok')}else{await member(hits[0].id);hin.value=''}}catch(e){msg('Hiba: '+(e.message||e))}hbt.disabled=false};
+hbt.onclick=byNo;hin.onkeydown=e=>{if(e.key==='Enter')byNo()};
 const res=el('div',pos),conf=el('section',pos);el('h3',conf,'Pontszámítás');
 const lab=(t,tag)=>el(tag,el('label',conf,t));
 const iPer=lab('Hány Ft-onként jár 1 pont','input'),iCur=lab('A pénztár pénzneme','select'),iRate=lab('Árfolyam (1 € = ? Ft)','input'),info=el('p',conf);
