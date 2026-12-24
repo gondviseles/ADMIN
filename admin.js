@@ -757,12 +757,18 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow write: if isOwner()
                    || (isEditor() && docId != 'hozzaferesek'
-                       && (docId.matches('~h~.*') || docId in perm().users[request.auth.token.email].docs));
+                       && docId in perm().users[request.auth.token.email].docs);
+      // Előzmény-bejegyzés: szerkesztő csak a saját jogosultságú részéhez, a saját nevében hozhat létre újat; módosítani, törölni csak a tulajdonos tud.
+      allow create: if isEditor()
+                   && request.resource.data.section in perm().users[request.auth.token.email].docs
+                   && docId.matches('~h~' + request.resource.data.section + '~.*')
+                   && request.resource.data.by == request.auth.token.email;
     }
 
     // Előzmények (verziótörténet): csak az admin olvashatja és írhatja.
     match /history/{docId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if isOwner();
     }
 
     // Statisztika (csak ha átváltasz Firestore-ra): a látogatói böngésző CSAK létrehozhat, olvasni/módosítani/törölni nem.
