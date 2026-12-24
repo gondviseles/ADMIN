@@ -36,11 +36,13 @@ btn.onclick=async()=>{dlg.style.minHeight=dlg.offsetHeight+'px';setTimeout(()=>d
    el('button',r,'Jóváhagyás').onclick=async()=>{try{await runTransaction(db,async tx=>{if((await tx.get(d.ref)).data().status!=='pending')throw 0;const p=(await tx.get(m.ref)).data().points,n=t.data().points;tx.update(m.ref,{points:p+n});tx.set(doc(collection(m.ref,'log')),{delta:n,note:t.data().title,at:serverTimestamp()});tx.update(d.ref,{status:'done'})});btn.onclick();await notify(m.id,t.data().points)}catch{msg('Nem sikerült.')}};
    el('button',r,'Elutasítás').onclick=async()=>{await updateDoc(d.ref,{status:'rejected'});tload()}})};
  tload().catch(()=>tl.textContent='Nem tölthető be, frissítette a szabályokat?');
- const sz=el('details',dlg);dlg.insertBefore(sz,s);el('summary',sz,'Szabályzat (ÁFF)');const ta=el('textarea',sz);ta.rows=14;
+ const sz=el('details',dlg);dlg.insertBefore(sz,s);el('summary',sz,'Szabályzat (ÁRF)');el('label',sz,'A szabályzat címe (a felugró ablakban és a Beállítások gombján)');const tt=el('input',sz);tt.maxLength=60;tt.value='Hűségprogram szabályzata (ÁRF)';el('button',sz,'Cím mentése').onclick=async()=>{const title=tt.value.trim();if(!title)return msg('Adjon meg címet.');
+  try{if(cur){await setDoc(ref,{title},{merge:true});cur.title=title}else{const text=ta.value.trim();if(!text)return msg('Várja meg, amíg a szöveg betölt.');cur={title,text,version:1};await setDoc(ref,{...cur,at:serverTimestamp()})}msg('Cím mentve. A tagoknak nem kell újra elfogadniuk.')}catch{msg('Nem sikerült.')}};
+ el('label',sz,'A szabályzat szövege');const ta=el('textarea',sz);ta.rows=14;
  const ref=doc(db,'legal','szabalyzat');let cur=null;
- getDoc(ref).then(async d=>{cur=d.data();ta.value=cur?cur.text:await(await fetch((localStorage.getItem('gy_base')||'https://gyogyszertarorgovany.online').replace(/\/$/,'')+'/huseg-alap.txt')).text()}).catch(()=>ta.placeholder='Nem tölthető be (frissítette a szabályokat?).');
+ getDoc(ref).then(async d=>{cur=d.data();if(cur?.title)tt.value=cur.title;ta.value=cur?cur.text:await(await fetch((localStorage.getItem('gy_base')||'https://gyogyszertarorgovany.online').replace(/\/$/,'')+'/huseg-alap.txt')).text()}).catch(()=>ta.placeholder='Nem tölthető be (frissítette a szabályokat?).');
  el('button',sz,'Mentés új verzióként').onclick=async()=>{const text=ta.value.trim();if(!text||text===cur?.text||!await yes('Minden tagnak újra el kell fogadnia. Mented?'))return;
-  try{cur={text,version:(cur?.version||1)+1};await setDoc(ref,{...cur,at:serverTimestamp()});msg('Mentve, '+cur.version+'. verzió.')}catch{msg('Nem sikerült.')}};
+  try{cur={title:tt.value.trim()||'Hűségprogram szabályzata (ÁRF)',text,version:(cur?.version||1)+1};await setDoc(ref,{...cur,at:serverTimestamp()});msg('Mentve, '+cur.version+'. verzió.')}catch{msg('Nem sikerült.')}};
  const aj=el('details',dlg);dlg.insertBefore(aj,s);el('summary',aj,'Hűségajánlatok (mire váltható a pont)');
  const nm=el('input',aj);nm.placeholder='Ajánlat neve';nm.maxLength=80;const pt=el('input',aj);pt.type='number';pt.placeholder='Pont';el('label',aj,'Kép (elhagyható)');const fi=el('input',aj);fi.type='file';fi.accept='image/*';
  const add=el('button',aj,'+ Hozzáadás'),al=el('div',aj);
