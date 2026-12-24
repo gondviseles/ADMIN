@@ -670,7 +670,8 @@ service cloud.firestore {
       allow read: if me() || (app('penztar') || app('tagok') || app('ajanlat'));
       allow delete: if isOwner();
       allow create: if me() && request.resource.data.points == 0
-        && request.resource.data.keys().hasOnly(['last','first','email','points','created']);
+        && request.resource.data.keys().hasOnly(['last','first','email','points','created'])
+        && request.resource.data.email == request.auth.token.email;
       allow update: if (app('penztar') || app('tagok') || app('ajanlat')) || (me()
         && !resource.data.get('suspended', false)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points','lastClaim'])
@@ -678,7 +679,9 @@ service cloud.firestore {
         && request.resource.data.points == resource.data.points + cp(request.resource.data.lastClaim).value);
       // Saját fiók törlése és pontlejárat
       function bye() { return me() && get(/databases/$(database)/documents/members/$(uid)).data.get('deleting', false); }
-      allow update: if me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleting','suspended'])
+      // Letiltott tag nem törölheti magát (különben új tagságként visszajöhetne).
+      allow update: if me() && (!resource.data.get('suspended', false) || resource.data.get('deleting', false))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleting','suspended'])
         && request.resource.data.deleting == true && request.resource.data.suspended == true;
       allow delete: if me() && resource.data.get('deleting', false);
       allow update: if me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points'])
