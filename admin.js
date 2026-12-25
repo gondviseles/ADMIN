@@ -97,11 +97,11 @@ async function fetchPublished() {
 function normHirlevel(x) {
   const D = JSON.parse(JSON.stringify(DEFAULT_HIRLEVEL)), o = (x && typeof x === 'object') ? x : {}, c = (o.camp && typeof o.camp === 'object') ? o.camp : {};
   const blocks = [0, 1, 2].map(i => ({ ...D.camp.blocks[i], ...(((c.blocks || [])[i]) || {}) }));
-  return { enabled: !!o.enabled, from: String(o.from || '').trim().slice(0, 120), title: String(o.title || D.title).slice(0, 60), text: String(o.text || D.text).slice(0, 300), consent: String(o.consent || D.consent).slice(0, 600), ver: parseInt(o.ver, 10) || 1, welcome: !!o.welcome,
+  return { enabled: !!o.enabled, from: String(o.from || '').trim().slice(0, 120), title: String(o.title || D.title).slice(0, 60), text: String(o.text || D.text).slice(0, 300), consent: String(o.consent || D.consent).slice(0, 600), ver: parseInt(o.ver, 10) || 1, welcome: !!o.welcome, scriptUrl: /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(String(o.scriptUrl || '').trim()) ? String(o.scriptUrl).trim() : '',
     popup: (() => { const p = (o.popup && typeof o.popup === 'object') ? o.popup : {}; let d = Math.round(Number(p.delay)); if (!(d >= 1)) d = 30; return { enabled: !!p.enabled, delay: Math.min(18000, d), title: String(p.title || '').slice(0, 60), text: String(p.text || '').slice(0, 300) }; })(),
     camp: { tpl: ['zold', 'akcio', 'elegans', 'sotet'].includes(c.tpl) ? c.tpl : 'zold', subject: String(c.subject || '').slice(0, 150), pre: String(c.pre || '').slice(0, 200), head: String(c.head || '').slice(0, 150), intro: String(c.intro || '').slice(0, 2000), blocks, cta: { l: String((c.cta || {}).l || '').slice(0, 60), u: String((c.cta || {}).u || '').slice(0, 400) }, sign: String(c.sign === undefined ? D.camp.sign : c.sign).slice(0, 400) } };
 }
-const pubHirlevel = () => { const h = normHirlevel(S.hirlevel); return { enabled: h.enabled, title: h.title, text: h.text, consent: h.consent, ver: h.ver, welcome: !!h.welcome, popup: h.popup, fb: { projectId: cfg.projectId, apiKey: cfg.apiKey } }; };
+const pubHirlevel = () => { const h = normHirlevel(S.hirlevel); return { enabled: h.enabled, title: h.title, text: h.text, consent: h.consent, ver: h.ver, welcome: !!h.welcome, popup: h.popup, scriptUrl: h.scriptUrl, fb: { projectId: cfg.projectId, apiKey: cfg.apiKey } }; };
 function normAi(x) {
   const D = DEFAULT_AI, o = (x && typeof x === 'object') ? x : {};
   return { enabled: !!o.enabled, url: String(o.url || D.url).trim().slice(0, 300), welcome: String(o.welcome || '').slice(0, 300), extra: String(o.extra || '').slice(0, 1500), qa: String(o.qa || '').slice(0, 20000) };
@@ -243,7 +243,7 @@ function diff() {
   ld('velemenyek', 'Vélemény', S.velemenyek, P.velemenyek || DEFAULT_VEL, x => x.title || x.text, v => ({ text: v.title || v.text, stars: v.stars || 5, source: v.source || 'Google-értékelés' }));
   { const pi = (P.velemenyek || DEFAULT_VEL).map(x => x.title || x.text).filter(t => S.velemenyek.some(v => v.title === t)), ci = S.velemenyek.map(x => x.title).filter(t => pi.includes(t)); if (canon(pi) !== canon(ci)) add('velemenyek', 'módosítva', 'Vélemények sorrendje'); }
   { const pw = P.pwa || {}; if (['def', 'android', 'ios'].some(s => !!S.pwa[s] !== !!pw[s] || (S.pwa.pend || {})[s])) add('pwa', 'módosítva', 'Alkalmazás-ikon'); }
-  { const pp = normHirlevel(P.hirlevel), cur = normHirlevel(S.hirlevel); const f = h => ({ e: h.enabled, t: h.title, x: h.text, c: h.consent, v: h.ver, w: h.welcome, p: h.popup }); if (canon(f(cur)) !== canon(f(pp))) add('hirlevel', 'módosítva', 'Hírlevél-feliratkozási panel'); }
+  { const pp = normHirlevel(P.hirlevel), cur = normHirlevel(S.hirlevel); const f = h => ({ e: h.enabled, t: h.title, x: h.text, c: h.consent, v: h.ver, w: h.welcome, p: h.popup, s: h.scriptUrl }); if (canon(f(cur)) !== canon(f(pp))) add('hirlevel', 'módosítva', 'Hírlevél-feliratkozási panel'); }
   if (canon(normAi(S.ai)) !== canon(normAi(P.ai))) add('ai', 'módosítva', 'AI asszisztens beállításai');
   if (canon(S.menu) !== canon(normMenu(P.menu))) add('menu', 'módosítva', 'Menü és főoldali panelek');
   if (canon(S.kartyak) !== canon(normKartyak(P.kartyak))) add('kartyak', 'módosítva', 'Kártyák (szöveg, sorrend, ikon, elrejtés, új/törölt kártya)');
@@ -1052,7 +1052,7 @@ async function copyRich(html, text) {
 function readNl() {
   if (!$('#nl-subject')) return;
   const h = S.hirlevel, c = h.camp;
-  if ($('#nl-en')) { h.enabled = $('#nl-en').checked; h.from = $('#nl-from').value.trim(); h.title = $('#nl-title').value.trim() || h.title; h.text = $('#nl-text').value.trim() || h.text; const nc = $('#nl-consent').value.trim() || h.consent; if (nc !== h.consent) { h.consent = nc; h.ver = (parseInt(h.ver, 10) || 1) + 1; }
+  if ($('#nl-en')) { h.enabled = $('#nl-en').checked; h.from = $('#nl-from').value.trim(); h.scriptUrl = $('#nl-script').value.trim(); h.title = $('#nl-title').value.trim() || h.title; h.text = $('#nl-text').value.trim() || h.text; const nc = $('#nl-consent').value.trim() || h.consent; if (nc !== h.consent) { h.consent = nc; h.ver = (parseInt(h.ver, 10) || 1) + 1; }
     if ($('#nl-pp-en')) { const n = parseFloat(String($('#nl-pp-n').value).replace(',', '.')) || 0, u = +$('#nl-pp-u').value || 1; h.popup = { enabled: $('#nl-pp-en').checked, delay: Math.max(1, Math.min(18000, Math.round(n * u))), title: $('#nl-pp-title').value.trim(), text: $('#nl-pp-text').value.trim() }; } }
   c.tpl = $('#nl-tpl').value; c.subject = $('#nl-subject').value.trim(); c.pre = $('#nl-pre').value.trim(); c.head = $('#nl-head').value.trim(); c.intro = $('#nl-intro').value.trim(); c.sign = $('#nl-sign').value.trim();
   c.cta = { l: $('#nl-ctal').value.trim(), u: $('#nl-ctau').value.trim() };
@@ -1075,7 +1075,7 @@ V.hirlevel = async () => {
   <div class="card"><h3 style="margin-top:0">Feliratkozási panel és beállítások</h3>
   <label class="inl"><input type="checkbox" id="nl-en" ${h.enabled ? 'checked' : ''}> <b>A hírlevél-feliratkozási panel be van kapcsolva</b> (a főoldalon jelenik meg a Kapcsolat panel előtt; az adatkezelési tájékoztató automatikusan kiegészül a hírlevél-fejezettel)</label>
   <label>Feladó e-mail-cím (üresen: a Kapcsolat szekcióban megadott cím: <b>${esc((S.contact.contact || {}).email || '–')}</b>)</label><input id="nl-from" value="${esc(h.from)}" placeholder="${esc((S.contact.contact || {}).email || '')}">
-  <label>Panel címe</label><input id="nl-title" value="${esc(h.title)}"><label>Panel szövege</label><textarea id="nl-text" style="min-height:60px">${esc(h.text)}</textarea>
+  <label>Hírlevél-szkript webcíme (…/exec) – a megerősítő levél azonnali küldéséhez. Üresen az alapértelmezett cím él. Mentés után nyomja meg a Közzététel gombot.</label><input id="nl-script" value="${esc(h.scriptUrl)}" placeholder="https://script.google.com/macros/s/…/exec"><label>Panel címe</label><input id="nl-title" value="${esc(h.title)}"><label>Panel szövege</label><textarea id="nl-text" style="min-height:60px">${esc(h.text)}</textarea>
   <label>Hozzájárulási nyilatkozat (módosításkor új verzió jön létre)</label><textarea id="nl-consent" style="min-height:80px">${esc(h.consent)}</textarea>
   <h4>Időzített felugró panel (minden oldalon)</h4>
   <label class="inl"><input type="checkbox" id="nl-pp-en" ${h.popup.enabled ? 'checked' : ''}> <b>Felugró hírlevél-panel bekapcsolva</b> (kikapcsolva a funkció teljesen ki van kapcsolva)</label>
