@@ -109,7 +109,8 @@ async function testSend(kind) {
   else { X.readNl(); const c = X.S.hirlevel.camp; subject = '[PRÓBA] ' + (c.subject || c.head || 'Hírlevél'); html = X.nlHtml(c, ctx); text = X.nlText(c, ctx); }
   const rep = s => s.replace(/\{\{email\}\}/g, u.email).replace(/\{\{datum\}\}/g, new Date().toLocaleString('hu-HU'));
   await setDoc(doc(db(), 'nl_outbox', rid(12)), { to: u.email, subject: rep(subject), html: rep(html), text: rep(text), status: 'pending', createdAt: Timestamp.now() });
-  X.toast('A próbalevél sorba került: az ütemező következő futásakor (legfeljebb néhány perc) érkezik a(z) ' + u.email + ' címre.');
+  fetch(X.S.hirlevel.scriptUrl || 'https://script.google.com/macros/s/AKfycbwiEJcoUEWZudcBmCrRsh0EeSrAAy04Bxm9sjXlqTSdBH30vVeu5k1CawqpN6SMmXR5/exec', { method: 'POST', mode: 'no-cors' }).catch(() => {});   // azonnali küldés, nem várunk az időzítőre
+  X.toast('A próbalevél elküldése elindult a(z) ' + u.email + ' címre.');
 }
 
 /* =====================================================================
