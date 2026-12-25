@@ -3,7 +3,7 @@
    az admin jogosultságot a Firestore Security Rules adja (a Firebase konzolban, nem a kódban), a GitHub-token csak az admin eszközén (localStorage) van. */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getFirestore, doc, getDocs, setDoc, deleteDoc, collection, query, where, orderBy, limit, documentId, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { getFirestore, doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, where, orderBy, limit, documentId, Timestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import cfg from './firebase-config.js';
 import { rows } from './sorok.js';
 import { SITE_ICONS } from './site-ikonok.js';
@@ -101,7 +101,7 @@ function normHirlevel(x) {
     popup: (() => { const p = (o.popup && typeof o.popup === 'object') ? o.popup : {}; let d = Math.round(Number(p.delay)); if (!(d >= 1)) d = 30; return { enabled: !!p.enabled, delay: Math.min(18000, d), title: String(p.title || '').slice(0, 60), text: String(p.text || '').slice(0, 300) }; })(),
     camp: { tpl: ['zold', 'akcio', 'elegans', 'sotet'].includes(c.tpl) ? c.tpl : 'zold', subject: String(c.subject || '').slice(0, 150), pre: String(c.pre || '').slice(0, 200), head: String(c.head || '').slice(0, 150), intro: String(c.intro || '').slice(0, 2000), blocks, cta: { l: String((c.cta || {}).l || '').slice(0, 60), u: String((c.cta || {}).u || '').slice(0, 400) }, sign: String(c.sign === undefined ? D.camp.sign : c.sign).slice(0, 400) } };
 }
-const pubHirlevel = () => { const h = normHirlevel(S.hirlevel); return { enabled: h.enabled, title: h.title, text: h.text, consent: h.consent, ver: h.ver, welcome: !!h.welcome, popup: h.popup, scriptUrl: h.scriptUrl, fb: { projectId: cfg.projectId, apiKey: cfg.apiKey } }; };
+const pubHirlevel = () => { const h = normHirlevel(S.hirlevel); return { enabled: h.enabled, title: h.title, text: h.text, consent: h.consent, ver: h.ver, welcome: !!h.welcome, popup: h.popup, scriptUrl: h.scriptUrl, from: h.from, fb: { projectId: cfg.projectId, apiKey: cfg.apiKey } }; };
 function normAi(x) {
   const D = DEFAULT_AI, o = (x && typeof x === 'object') ? x : {};
   return { enabled: !!o.enabled, url: String(o.url || D.url).trim().slice(0, 300), welcome: String(o.welcome || '').slice(0, 300), extra: String(o.extra || '').slice(0, 1500), qa: String(o.qa || '').slice(0, 20000) };
@@ -243,7 +243,7 @@ function diff() {
   ld('velemenyek', 'Vélemény', S.velemenyek, P.velemenyek || DEFAULT_VEL, x => x.title || x.text, v => ({ text: v.title || v.text, stars: v.stars || 5, source: v.source || 'Google-értékelés' }));
   { const pi = (P.velemenyek || DEFAULT_VEL).map(x => x.title || x.text).filter(t => S.velemenyek.some(v => v.title === t)), ci = S.velemenyek.map(x => x.title).filter(t => pi.includes(t)); if (canon(pi) !== canon(ci)) add('velemenyek', 'módosítva', 'Vélemények sorrendje'); }
   { const pw = P.pwa || {}; if (['def', 'android', 'ios'].some(s => !!S.pwa[s] !== !!pw[s] || (S.pwa.pend || {})[s])) add('pwa', 'módosítva', 'Alkalmazás-ikon'); }
-  { const pp = normHirlevel(P.hirlevel), cur = normHirlevel(S.hirlevel); const f = h => ({ e: h.enabled, t: h.title, x: h.text, c: h.consent, v: h.ver, w: h.welcome, p: h.popup, s: h.scriptUrl }); if (canon(f(cur)) !== canon(f(pp))) add('hirlevel', 'módosítva', 'Hírlevél-feliratkozási panel'); }
+  { const pp = normHirlevel(P.hirlevel), cur = normHirlevel(S.hirlevel); const f = h => ({ e: h.enabled, t: h.title, x: h.text, c: h.consent, v: h.ver, w: h.welcome, p: h.popup, s: h.scriptUrl, f: h.from || '' }); if (canon(f(cur)) !== canon(f(pp))) add('hirlevel', 'módosítva', 'Hírlevél-feliratkozási panel'); }
   if (canon(normAi(S.ai)) !== canon(normAi(P.ai))) add('ai', 'módosítva', 'AI asszisztens beállításai');
   if (canon(S.menu) !== canon(normMenu(P.menu))) add('menu', 'módosítva', 'Menü és főoldali panelek');
   if (canon(S.kartyak) !== canon(normKartyak(P.kartyak))) add('kartyak', 'módosítva', 'Kártyák (szöveg, sorrend, ikon, elrejtés, új/törölt kártya)');
@@ -1060,14 +1060,19 @@ function readNl() {
 }
 function nlPreview() { readNl(); const f = $('#nl-prev'); if (f) f.srcdoc = nlHtml(S.hirlevel.camp, nlCtx()); }
 let nlTimer = null; document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#nl-builder')) { clearTimeout(nlTimer); nlTimer = setTimeout(nlPreview, 350); } });
+let NLOPT = 0;   // a megerősítés bevezetésének időpontja (a hírlevél-szkript írja be)
+function nlPending(s) { return !s.confirmed && (s.token || (NLOPT > 0 && !!s.ts && s.ts.getTime() >= NLOPT)); }
 async function nlLoadSubs() {
   const snap = await getDocs(collection(db, 'subscribers')); NLSUBS = [];
-  snap.forEach(d => { const x = d.data(); NLSUBS.push({ id: d.id, email: x.email || '', ts: x.ts && x.ts.toDate ? x.ts.toDate() : null }); });
+  snap.forEach(d => { const x = d.data(); NLSUBS.push({ id: d.id, email: x.email || '', ts: x.ts && x.ts.toDate ? x.ts.toDate() : null, confirmed: x.confirmed === true, token: !!x.confirmToken, sent: !!x.confirmSent }); });
   NLSUBS.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  try { const m = await getDoc(doc(db, 'nl_meta', 'status')); NLOPT = Number((m.data() || {}).optInSince) || 0; } catch (e) { NLOPT = 0; }
 }
 function nlSubsHtml() {
   if (!NLSUBS.length) return '<p class="muted">Még nincs betöltött / nincs feliratkozó. A „Feliratkozók betöltése” gombbal kérd le a listát.</p>';
-  return '<p><b>' + NLSUBS.length + '</b> feliratkozó</p><div style="max-height:260px;overflow:auto">' + NLSUBS.map(s => '<div class="item"><div class="t"><b>' + esc(s.email) + '</b><small>' + (s.ts ? s.ts.toLocaleString('hu-HU') : '') + '</small></div><button class="danger" data-act="nl-del" data-id="' + esc(s.id) + '">Törlés</button></div>').join('') + '</div>';
+  const row = s => '<div class="item"><div class="t"><b>' + esc(s.email) + '</b><small>' + (s.ts ? s.ts.toLocaleString('hu-HU') : '') + ' · ' + (s.confirmed ? '✅ megerősítette' : nlPending(s) ? (s.sent ? '⏳ levél elküldve, még nem erősítette meg' : '⏳ a levélre vár') : 'régi feliratkozó') + '</small></div><button class="danger" data-act="nl-del" data-id="' + esc(s.id) + '">Törlés</button></div>';
+  const box = (title, list) => '<p><b>' + title + ': ' + list.length + '</b></p><div style="max-height:260px;overflow:auto">' + list.map(row).join('') + '</div>';
+  return box('Megerősítésre vár (nekik még ne küldj)', NLSUBS.filter(nlPending)) + box('Küldhető', NLSUBS.filter(s => !nlPending(s)));
 }
 V.hirlevel = async () => {
   const h = S.hirlevel, c = h.camp, x = nlCtx();
@@ -1601,8 +1606,8 @@ document.addEventListener('click', async e => {
     if (a === 'nl-save') { readNl(); const f = S.hirlevel.from; if (f && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f)) return toast('A feladó e-mail-cím formátuma hibás.', true); await saveDoc('hirlevel', S.hirlevel); toast('Mentve (vázlat).'); return go('hirlevel'); }
     if (a === 'nl-load') { try { await nlLoadSubs(); $('#nl-subs').innerHTML = nlSubsHtml(); } catch (e) { toast('A feliratkozók nem olvashatók: frissítsd a Firestore-szabályt (Beállítások → Szabályok másolása). ' + (e.code || ''), true); } return; }
     if (a === 'nl-del') { const s = NLSUBS.find(x => x.id === id); if (s && await confirmBox('Törlöd ezt a feliratkozót: ' + s.email + '?', 'Igen, törlés')) { try { await deleteDoc(doc(db, 'subscribers', id)); NLSUBS = NLSUBS.filter(x => x.id !== id); $('#nl-subs').innerHTML = nlSubsHtml(); toast('Törölve.'); } catch (e) { fail(e); } } return; }
-    if (a === 'nl-copyemails') { if (!NLSUBS.length) { try { await nlLoadSubs(); } catch (e) { return toast('A feliratkozók nem olvashatók (Firestore-szabály?).', true); } } await navigator.clipboard.writeText(NLSUBS.map(s => s.email).join(', ')); return toast(NLSUBS.length + ' cím a vágólapra másolva.'); }
-    if (a === 'nl-csv') { if (!NLSUBS.length) { try { await nlLoadSubs(); } catch (e) { return toast('A feliratkozók nem olvashatók (Firestore-szabály?).', true); } } const csv = 'email;feliratkozas\n' + NLSUBS.map(s => s.email + ';' + (s.ts ? s.ts.toISOString() : '')).join('\n'); const u = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })), l = document.createElement('a'); l.href = u; l.download = 'hirlevel-feliratkozok.csv'; l.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); return; }
+    if (a === 'nl-copyemails') { if (!NLSUBS.length) { try { await nlLoadSubs(); } catch (e) { return toast('A feliratkozók nem olvashatók (Firestore-szabály?).', true); } } const ok = NLSUBS.filter(s => !nlPending(s)); await navigator.clipboard.writeText(ok.map(s => s.email).join(', ')); return toast(ok.length + ' küldhető cím a vágólapra másolva.'); }
+    if (a === 'nl-csv') { if (!NLSUBS.length) { try { await nlLoadSubs(); } catch (e) { return toast('A feliratkozók nem olvashatók (Firestore-szabály?).', true); } } const csv = 'email;feliratkozas\n' + NLSUBS.filter(s => !nlPending(s)).map(s => s.email + ';' + (s.ts ? s.ts.toISOString() : '')).join('\n'); const u = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })), l = document.createElement('a'); l.href = u; l.download = 'hirlevel-feliratkozok.csv'; l.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); return; }
     if (a === 'nl-copyrich') { readNl(); const ok = await copyRich(nlHtml(S.hirlevel.camp, nlCtx()), nlText(S.hirlevel.camp, nlCtx())); return toast(ok ? 'A formázott hírlevél a vágólapon van: illeszd be a levélbe (Ctrl+V / ⌘V).' : 'A másolás nem sikerült: használd a HTML-kód másolását vagy letöltését.', !ok); }
     if (a === 'nl-html') { readNl(); await navigator.clipboard.writeText(nlHtml(S.hirlevel.camp, nlCtx())); return toast('A HTML-kód a vágólapra másolva.'); }
     if (a === 'nl-txt') { readNl(); await navigator.clipboard.writeText(nlText(S.hirlevel.camp, nlCtx())); return toast('A szöveges változat a vágólapra másolva.'); }
