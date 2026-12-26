@@ -654,9 +654,15 @@ service cloud.firestore {
       allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
         && !exists(/databases/$(database)/documents/members/$(request.auth.uid)/claims/$(code))
         && existsAfter(/databases/$(database)/documents/members/$(request.auth.uid)/claims/$(code));
+      // E-mail-lenyomat (kód_SHA256): fióktörlés után is megmarad, hogy a kupon ne legyen újra felvehető.
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid','code'])
+        && code == request.resource.data.code + '_' + hashing.sha256(request.auth.token.email.lower()).toHexString().lower()
+        && existsAfter(/databases/$(database)/documents/members/$(request.auth.uid)/claims/$(request.resource.data.code));
     }
     match /members/{uid} {
       function me() { return request.auth != null && request.auth.uid == uid; }
+      function mailKey() { return hashing.sha256(request.auth.token.email.lower()).toHexString().lower(); }
       function cp(c) { return get(/databases/$(database)/documents/coupons/$(c)).data; }
       function fresh(c) { return !exists(/databases/$(database)/documents/members/$(uid)/claims/$(c))
         && existsAfter(/databases/$(database)/documents/members/$(uid)/claims/$(c)); }
@@ -694,7 +700,9 @@ service cloud.firestore {
           && request.resource.data.type == cp(code).type && request.resource.data.title == cp(code).title
           && request.resource.data.redeemed == false
           && (!cp(code).single || (!exists(/databases/$(database)/documents/used/$(code))
-            && existsAfter(/databases/$(database)/documents/used/$(code))));
+            && existsAfter(/databases/$(database)/documents/used/$(code))))
+          && (cp(code).single || (!exists(/databases/$(database)/documents/used/$(code + '_' + mailKey()))
+            && existsAfter(/databases/$(database)/documents/used/$(code + '_' + mailKey()))));
         allow update: if app('penztar') && resource.data.redeemed == false;
       }
       match /tokens/{id} {
