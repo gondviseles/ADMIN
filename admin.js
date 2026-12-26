@@ -666,8 +666,13 @@ service cloud.firestore {
       function cp(c) { return get(/databases/$(database)/documents/coupons/$(c)).data; }
       function fresh(c) { return !exists(/databases/$(database)/documents/members/$(uid)/claims/$(c))
         && existsAfter(/databases/$(database)/documents/members/$(uid)/claims/$(c)); }
+      function nsub() { return get(/databases/$(database)/documents/subscribers/$(hashing.sha256(request.auth.token.email.lower()).toHexString().lower())).data; }
+      // Megerősített feliratkozó, vagy a megerősítés bevezetése előtti (régi) feliratkozó
+      function confirmed() { return nsub().get('confirmed', false) == true
+        || (!('confirmToken' in nsub()) && nsub().ts < timestamp.date(2026, 12, 25)); }
       function news() { return me() && !get(/databases/$(database)/documents/members/$(uid)).data.get('suspended', false)
-        && request.auth.token.email_verified && exists(/databases/$(database)/documents/subscribers/$(hashing.sha256(request.auth.token.email.lower()).toHexString().lower())); }
+        && request.auth.token.email_verified && exists(/databases/$(database)/documents/subscribers/$(hashing.sha256(request.auth.token.email.lower()).toHexString().lower()))
+        && confirmed(); }
       function newsPts() { return get(/databases/$(database)/documents/tasks/hirlevel).data.points; }
       allow update: if news() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points'])
         && !exists(/databases/$(database)/documents/members/$(uid)/log/hirlevel)
@@ -843,7 +848,16 @@ service cloud.firestore {
   }
 }
 `;
-const rulesText = () => RULES_TXT.replace(/__EMAIL__/g, ((user && user.email) || 'ide-a-sajat-email-cimed@gmail.com').replace(/['\\]/g, ''));
+const RULES_VER = '2026-12-26';
+const cleanMails = v => [...new Set(String(v || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(x => /^[^@'"\\]+@[^@'"\\]+\.[a-z]{2,}$/.test(x)))];
+const rulesText = owners => { const list = owners && owners.length ? owners : cleanMails((user && user.email) || '');
+  return '// Szabály verzió: ' + RULES_VER + '\n' + RULES_TXT.replace("'__EMAIL__'", () => list.map(e => "'" + e + "'").join(', ')); };
+async function rulesOwners() {           // mentett lista (csak a Firestore-ban, nem a nyilvános tárházban)
+  let list = [];
+  try { const d = await getDoc(doc(db, 'site', 'szabaly_tulajok')); list = cleanMails(JSON.parse(d.data().json).owners); } catch (e) {}
+  if (!list.length) { try { const d = await getDoc(doc(db, 'site', 'hozzaferesek')); list = cleanMails((d.data().owners || []).join(',')); } catch (e) {} }
+  return list.length ? list : cleanMails((user && user.email) || '');
+}
 async function checkRules() {
   const out = $('#rules-out'); out.innerHTML = '<p class="muted">Ellenőrzés…</p>'; const res = [];
   for (const [c, n] of [['site', 'vázlatok'], ['history', 'előzmények'], ['stat_daily', 'napi statisztika-összesítők'], ['stat_events', 'statisztika (olvasás)']]) {
@@ -1392,8 +1406,9 @@ V.beallitasok = () => {
   <label>Ág (branch)</label><input id="s-branch" value="${esc(settings.branch || 'main')}"><label>Weboldal címe (nem kötelező – csak saját domainnél vagy szokatlan címnél; alapból a github.io cím)</label><input id="s-site" placeholder="https://11117.github.io/gyt-r.teszt/" value="${esc(settings.siteUrl || '')}"><label>Token (ezen az eszközön tárolva)</label><input id="s-token" type="password" autocomplete="off" placeholder="${localStorage.getItem('gy_gh_token') ? '•••••••• (elmentve – írj be újat a cseréhez)' : 'github_pat_…'}">
   <div class="row"><button class="primary" data-act="save-settings">Mentés</button><button data-act="test-gh">Kapcsolat próbája</button><button data-act="forget-token">Token törlése erről az eszközről</button></div><p id="gh-msg" class="muted"></p></div>
   <div class="card"><h3 style="margin-top:0">Firestore-szabályok (előzmények és statisztika működéséhez)</h3><p class="muted">Ha az Előzmények vagy a Statisztika nem tölt be, szinte biztosan a szabály hiányos. Az ellenőrzés megmutatja, mely részek érhetők el. A lenti szöveg már a te e-mail-címeddel van kitöltve, a Firebase konzolban cseréld rá a teljes szabályt (Firestore → Rules → Publish).</p>
-  <div class="row" style="margin-top:0"><button class="primary" data-act="rules-check">Szabályok ellenőrzése</button><button data-act="rules-copy">Szabályok másolása</button><a href="https://console.firebase.google.com/project/${esc(cfg.projectId)}/firestore/rules" target="_blank" rel="noopener noreferrer">Firebase konzol megnyitása</a></div><div id="rules-out"></div>
+  <div class="row" style="margin-top:0"><button class="primary" data-act="rules-check">Szabályok ellenőrzése</button><button data-act="rules-copy">Szabályok másolása</button><a href="https://console.firebase.google.com/project/${esc(cfg.projectId)}/firestore/rules" target="_blank" rel="noopener noreferrer">Firebase konzol megnyitása</a></div><div id="rules-out"></div><label>Tulajdonos e-mail-címek a szabályban (vesszővel elválasztva)</label><input id="rules-owners" placeholder="ceges@pelda.hu, masik@gmail.com">
   <details><summary>A szabályok szövege</summary><textarea readonly id="rules-text" style="min-height:300px;font-family:monospace;font-size:12px">${esc(rulesText())}</textarea></details></div>`;
+  rulesOwners().then(list => { const i = $('#rules-owners'), t = $('#rules-text'); if (i && t) { i.value = list.join(', '); t.value = rulesText(list); } });
 };
 
 /* ---------- előzmények (verziótörténet) ---------- */
@@ -1663,7 +1678,15 @@ document.addEventListener('click', async e => {
     if (a === 'del-dok') { const d = S.dokumentumtar.find(x => x.id === id); if (await confirmBox('Biztosan törlöd ezt a dokumentumkártyát: „' + d.title + '”? A törlés a közzétételkor lép életbe.')) { await idb.del('doc:' + id); S.dokumentumtar = S.dokumentumtar.filter(x => x.id !== id); await saveDoc('dokumentumtar', { list: S.dokumentumtar, v: 2 }); toast('Törölve (vázlat).'); go('dokumentumtar'); } return; }
     if (a === 'dok-restore') { let n = 0; for (const b of DEFAULT_DOC) if (!S.dokumentumtar.some(x => x.id === b.id)) { S.dokumentumtar.push(JSON.parse(JSON.stringify(b))); n++; } await saveDoc('dokumentumtar', { list: S.dokumentumtar, v: 2 }); toast(n + ' kártya visszahozva (vázlat).'); return go('dokumentumtar'); }
     if (a === 'rules-check') return checkRules();
-    if (a === 'rules-copy') { await navigator.clipboard.writeText($('#rules-text').value); return toast('Szabályok a vágólapra másolva.'); }
+    if (a === 'rules-copy') {
+      const list = cleanMails($('#rules-owners').value), t = $('#rules-text');
+      if (!list.length) return toast('Adj meg legalább egy tulajdonos e-mail-címet.', true);
+      t.value = rulesText(list);
+      let ok = true;
+      try { await navigator.clipboard.writeText(t.value); } catch (e) { t.closest('details').open = true; t.focus(); t.select(); try { ok = document.execCommand('copy'); } catch (x) { ok = false; } }
+      try { await setDoc(doc(db, 'site', 'szabaly_tulajok'), { json: JSON.stringify({ owners: list.join(',') }), updatedAt: Timestamp.now() }); } catch (e) {}
+      return toast(ok ? 'Szabályok (' + RULES_VER + ') a vágólapra másolva.' : 'A szöveg ki van jelölve: nyomj Másolást (⌘C).', !ok);
+    }
     if (a === 'new-rendk') return rendkForm(); if (a === 'edit-rendk') return rendkForm(id); if (a === 'save-rendk') return saveRendk(id, !!t.dataset.new);
     if (a === 'del-rendk') { const x = S.rendkivuli.find(r => r.id === id); if (await confirmBox('Biztosan törlöd ezt a rendkívüli nyitvatartást: ' + x.title + '? A törlés a közzétételkor lép életbe.')) { S.rendkivuli = S.rendkivuli.filter(r => r.id !== id); await saveDoc('rendkivuli', { list: S.rendkivuli }); toast('Törölve (vázlat).'); go('rendkivuli'); } return; }
     if (a === 'col-up' || a === 'col-down') { move(S.szinezok, i, i + (a === 'col-up' ? -1 : 1)); await saveDoc('szinezok', { list: S.szinezok }); return go('szinezok'); }
